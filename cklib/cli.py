@@ -87,6 +87,10 @@ _HELP_GROUPS: List[tuple] = [
     ]),
     ("SPACES (GLOBAL CONTEXTS)", [
         ("space list", "List all spaces"),
+        ("space aliases", "List space aliases"),
+        ("space alias <a> <space>",
+         "Add a space alias (ck <alias> … like ck <space> …)"),
+        ("space unalias <a>", "Remove a space alias"),
         ("space create <n>", "Create a new space"),
         ("space rename <o> <n>", "Rename a space"),
         ("space move <n> <pos>", "Move a space"),
@@ -105,7 +109,9 @@ _HELP_GROUPS: List[tuple] = [
          "Initialize the period journal"),
         ("<space> <command>",
          "Run any task command against a space (local / remote / "
-         "<name>)"),
+         "<name>), or through its alias"),
+        ("delete -s <space|alias>",
+         "Delete tasks from a space: ID, range (1-4), list (1 3 5)"),
     ]),
     ("PROJECTS", [
         ("init [--register]", "Initialize a project locally"),
@@ -531,6 +537,14 @@ def build_parser() -> "argparse.ArgumentParser":
     p_sdelete.add_argument(
         "-y", "--yes", "--force", dest="assume_yes", action="store_true",
         help="Skip the confirmation prompt (for automation)")
+    p_salias = space_sub.add_parser(
+        "alias", help="Add a space alias (ck <alias> … like ck <space> …)")
+    p_salias.add_argument("alias", help="Short alias name")
+    p_salias.add_argument("target", help="Existing space to point at")
+    space_sub.add_parser("aliases", help="List space aliases")
+    p_sunalias = space_sub.add_parser(
+        "unalias", help="Remove a space alias")
+    p_sunalias.add_argument("alias", help="Alias to remove")
 
     p_reg = sub.add_parser("register", help="Register a project globally")
     p_reg.add_argument("-n", "--name", default=None,
@@ -648,6 +662,9 @@ _SPACE_ACTION_FLAGS: dict[str, frozenset] = {
 # reject every flag so a typo can never be swallowed silently.
 _SPACE_MGMT_FLAGS: dict[str, frozenset] = {
     "delete": frozenset({"-y", "--yes", "--force", "-f"}),
+    "alias": frozenset(),
+    "aliases": frozenset(),
+    "unalias": frozenset(),
 }
 
 # Head tokens that are real commands. The built-in space names are
@@ -812,6 +829,14 @@ def _dispatch_space(space: str, rest: List[str]) -> int:
     errors (unknown task ID, bad spec, missing space) print a clean
     ``ERROR:`` line and exit 2 instead of raising a traceback.
     """
+    # SPACE ALIASES (v0.14.4): a user-defined alias resolves to its
+    # canonical space at this single routing entry, so every
+    # ``ck <alias> <command>`` behaves exactly like spelling the
+    # space out. Non-alias names pass through untouched.
+    from . import spaces_aliases
+    canonical = spaces_aliases.resolve_space_alias(space)
+    if canonical is not None:
+        space = canonical
     route_error = _validate_space_route(space)
     if route_error is not None:
         return route_error
@@ -1284,6 +1309,10 @@ def _dispatch(argv: Optional[List[str]] = None) -> int:
                 rest.append(args.name)
                 if getattr(args, "assume_yes", False):
                     rest.append("-y")
+            elif action == "alias":
+                rest.extend([args.alias, args.target])
+            elif action == "unalias":
+                rest.append(args.alias)
             return _run_space_mgmt(rest)
         elif args.command == "start":
             _run_start_like(ck, "start", args.task_id,
@@ -1565,7 +1594,7 @@ def _print_note_required(usage: str) -> None:
     print(usage)
 
 
-def _notice(token: str, message: str = "") -> None:
+def _notice(badge: str, message: str = "") -> None:
     """Print a styled status line: badge first, plain text after.
 
     The single funnel for every ``[!]`` / ``[i]`` / ``[ok]`` notice
@@ -1573,7 +1602,7 @@ def _notice(token: str, message: str = "") -> None:
     See :func:`cklib.ui.notice` for the reset-immediately-after-the-
     badge contract.
     """
-    print(ui.notice(token, message))
+    print(ui.notice(badge, message))
 
 
 # Usage strings for the three reordering commands, keyed by action.
@@ -1720,10 +1749,10 @@ def _run_space_reorder(mgr, space: str, action: str,
             _print_error(f"ERROR: Too many arguments.\n   Usage: {usage}")
             return 2
         ids = []
-        for token in args:
-            task_id = _resolve_task_id(mgr, token)
+        for tok in args:
+            task_id = _resolve_task_id(mgr, tok)
             if task_id is None:
-                _print_error(f"ERROR: Invalid task ID: {token!r}\n"
+                _print_error(f"ERROR: Invalid task ID: {tok!r}\n"
                              f"   Usage: {usage}")
                 return 2
             ids.append(task_id)
@@ -1823,47 +1852,47 @@ def _run_task_delete(cmd: str, rest: List[str]) -> int:
     positional: List[str] = []
     index = 0
     while index < len(rest):
-        token = rest[index]
-        if token in ("-f", "--force"):
+        tok = rest[index]
+        if tok in ("-f", "--force"):
             force = True
-        elif token in ("-s", "--space"):
+        elif tok in ("-s", "--space"):
             if space_name is not None:
                 _print_error(
                     f"ERROR: `--space` was given more than once.")
                 return 2
             if index + 1 >= len(rest):
                 _print_error(
-                    f"ERROR: `{token}` requires a space name.")
+                    f"ERROR: `{tok}` requires a space name.")
                 return 2
             value = rest[index + 1]
             if not value or value.startswith("-"):
                 _print_error(
-                    f"ERROR: `{token}` requires a space name.")
+                    f"ERROR: `{tok}` requires a space name.")
                 return 2
             space_name = value
             index += 1
-        elif token.startswith("--space="):
+        elif tok.startswith("--space="):
             if space_name is not None:
                 _print_error(
                     f"ERROR: `--space` was given more than once.")
                 return 2
-            value = token.split("=", 1)[1]
+            value = tok.split("=", 1)[1]
             if not value:
                 _print_error("ERROR: `--space` requires a space name.")
                 return 2
             space_name = value
-        elif token.startswith("-") and token != "-":
+        elif tok.startswith("-") and tok != "-":
             # Defensive: the legacy validator/argparse normally catches
             # this first, but a direct caller must still get a clean
             # error instead of a silently swallowed flag.
             _print_error(
-                f"ERROR: Unknown flag for `ck {cmd}`: {token}")
+                f"ERROR: Unknown flag for `ck {cmd}`: {tok}")
             return 2
         else:
-            positional.append(token)
+            positional.append(tok)
         index += 1
 
-    usage = f"Usage: ck {cmd} <ID|spec> [-f|--force] [-s <space>]"
+    usage = f"Usage: ck {cmd} <ID|spec> [-f|--force] [-s <space|alias>]"
     if not positional:
         print(usage)
         return 2
@@ -1879,6 +1908,14 @@ def _run_task_delete(cmd: str, rest: List[str]) -> int:
         return 2
 
     target_space = space_name or spaces.PROJECT_SPACE
+    # SPACE ALIASES (v0.14.4): `-s <alias>` resolves to the alias'
+    # canonical space at this single flag entry; non-alias names pass
+    # through untouched (unknown alias falls through to the standard
+    # "space not found" error below, which lists the real spaces).
+    from . import spaces_aliases
+    alias_target = spaces_aliases.resolve_space_alias(target_space)
+    if alias_target is not None:
+        target_space = alias_target
     ck = None
     manager = None
     if target_space == spaces.PROJECT_SPACE:
@@ -2130,10 +2167,15 @@ def _run_space_mgmt(rest: List[str]) -> int:
                 # is an ordinary space until migrated — renaming it is
                 # exactly what `ck today migrate` does.
             info = spaces.rename_space(old_name, new_name)
+            from .spaces_aliases import remap_space_aliases
+            remap = remap_space_aliases(old_name, new_name)
             _notice(ui.OK, f"Renamed space {info['from']!r} -> "
                       f"{info['to']!r}: {info['moved']}")
             if info["notes_moved"]:
                 print("     Process notes (sidecar) carried along.")
+            if remap["retargeted"]:
+                print("     Space aliases retargeted: "
+                      + ", ".join(remap["retargeted"]))
             return 0
 
         if action == "move":
@@ -2222,10 +2264,68 @@ def _run_space_mgmt(rest: List[str]) -> int:
                     _notice(ui.INFO, "Aborted.")
                     return 2
             info = spaces.delete_space(name, confirmed=True)
+            from .spaces_aliases import remove_space_aliases_of
+            removed_aliases = remove_space_aliases_of(name)
             _notice(ui.OK, f"Deleted space {info['name']!r} "
                       f"({info['removed']}).")
             if info["notes"]:
                 print("     Process notes (sidecar) deleted too.")
+            if removed_aliases:
+                print("     Space aliases removed: "
+                      + ", ".join(removed_aliases))
+            return 0
+
+        if action == "alias":
+            if len(args) != 2:
+                print("Usage: ck space alias <alias> <space>")
+                return 2
+            from . import spaces_aliases
+            alias, target = args
+            if (alias in _COMMAND_HEADS
+                    or alias in _LEGACY_CHOICES):
+                _print_error(
+                    f"ERROR: Alias {alias!r} collides with a ck "
+                    "command — pick a different name.")
+                return 2
+            if target in spaces.DAILY_SPACES:
+                _notice(ui.ERR,
+                        f"Daily journals cannot take aliases: {target!r}.")
+                return 1
+            spaces_aliases.set_space_alias(alias, target)
+            _notice(ui.OK,
+                    f"Alias {alias!r} -> space {target!r}. "
+                    f"Use it as `ck {alias} <command>` or "
+                    f"`ck delete <spec> -s {alias}`.")
+            return 0
+
+        if action == "aliases":
+            if args:
+                _print_error(
+                    "ERROR: `ck space aliases` takes no arguments.")
+                return 2
+            from . import spaces_aliases
+            table = spaces_aliases.list_space_aliases()
+            if not table:
+                print("No space aliases defined.")
+                print("     Add one with `ck space alias <alias> <space>`.")
+                return 0
+            print("Space aliases:")
+            for alias, target in table.items():
+                print(f"       {alias} -> {target}")
+            return 0
+
+        if action == "unalias":
+            if len(args) != 1:
+                print("Usage: ck space unalias <alias>")
+                return 2
+            from . import spaces_aliases
+            alias = args[0]
+            if not spaces_aliases.remove_space_alias(alias):
+                _print_error(
+                    f"ERROR: No such alias: {alias!r}. "
+                    "List existing ones with `ck space aliases`.")
+                return 1
+            _notice(ui.OK, f"Removed alias {alias!r}.")
             return 0
 
     except spaces.SpaceNotFoundError as e:
@@ -2295,8 +2395,8 @@ def _run_status(ck: ContextKeeper, rest: List[str]) -> int:
     cleaned: List[str] = []
     index = 0
     while index < len(rest):
-        token = rest[index]
-        if token == "--history":
+        tok = rest[index]
+        if tok == "--history":
             if index + 1 >= len(rest):
                 _print_error("ERROR: `--history` requires a number.")
                 return 2
@@ -2308,16 +2408,16 @@ def _run_status(ck: ContextKeeper, rest: List[str]) -> int:
                 return 2
             index += 2
             continue
-        if token.startswith("--history="):
+        if tok.startswith("--history="):
             try:
-                history_shown = int(token.split("=", 1)[1])
+                history_shown = int(tok.split("=", 1)[1])
             except ValueError:
                 _print_error(
-                    f"ERROR: Invalid --history value: {token!r}")
+                    f"ERROR: Invalid --history value: {tok!r}")
                 return 2
             index += 1
             continue
-        cleaned.append(token)
+        cleaned.append(tok)
         index += 1
     rest = cleaned
 
@@ -3293,22 +3393,22 @@ def _run_completion(rest: List[str]) -> int:
     )
 
     positions: List[str] = []
-    for token in rest:
-        if token == "--list-projects":
+    for tok in rest:
+        if tok == "--list-projects":
             for name in list_project_names():
                 print(name)
             return 0
-        if token == "--list-spaces":
+        if tok == "--list-spaces":
             for name in list_space_names():
                 print(name)
             return 0
-        if token.startswith("-") and token != "-":
+        if tok.startswith("-") and tok != "-":
             _print_error(
-                f"ERROR: Unknown flag for `ck completion`: {token}\n"
+                f"ERROR: Unknown flag for `ck completion`: {tok}\n"
                 "   Run `ck --help` for usage."
             )
             return 2
-        positions.append(token)
+        positions.append(tok)
 
     if not positions:
         print(f"Usage: ck completion <{'|'.join(SUPPORTED_SHELLS)}>")

@@ -344,7 +344,7 @@ _ck_completion() {
             ;;
         space)
             if [ "$COMP_CWORD" -eq 2 ]; then
-                COMPREPLY=( $(compgen -W "list create rename move swap reorder delete" -- "$cur") )
+                COMPREPLY=( $(compgen -W "list aliases alias unalias create rename move swap reorder delete" -- "$cur") )
                 return 0
             fi
             # SPACE ARGUMENTS: move / rename / delete take a space as
@@ -704,6 +704,9 @@ _ck() {
             if (( CURRENT == 3 )); then
                 actions=(
                     'list:list spaces plus the active project'
+                    'aliases:list space aliases'
+                    'alias:add a space alias'
+                    'unalias:remove a space alias'
                     'create:create a new space'
                     'rename:rename a space'
                     'move:move a space to a position'

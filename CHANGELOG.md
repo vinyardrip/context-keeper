@@ -4,6 +4,27 @@ All notable changes to Context Keeper are documented here. The format
 follows [Keep a Changelog](https://keepachangelog.com/) and the project
 uses [Semantic Versioning](https://semver.org/).
 
+## [0.14.4] - 2026-11-28
+
+### Added
+
+- Space aliases: `ck space alias <alias> <space>` binds a short
+  user-defined name to an existing space, `ck space aliases` lists
+  bindings, `ck space unalias <alias>` removes one. `ck <alias>
+  <command>` routes exactly like `ck <space> <command>`, and
+  `ck delete <spec> -s <alias>` targets the alias' space. Alias names
+  are validated (safe characters, not a reserved/real space or a ck
+  command, target must exist and not be a daily journal), stored in
+  the global `state.json` beside `spaces_order`, follow
+  `ck space rename`, and are removed with the target space's delete.
+  Shell completion offers the new `alias` / `unalias` / `aliases`
+  verbs. Aliases are routing sugar: listings, dashboards and
+  completion keep showing canonical space names.
+- Space task deletion syntax is now documented in `ck -h` (a dedicated
+  `delete -s <space|alias>` row: single IDs, ranges `1-4`, lists
+  `1 3 5`), the `ck delete` usage line, argparse help and the README
+  command table.
+
 ## [0.14.3] - 2026-11-27
 
 ### Added

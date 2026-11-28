@@ -761,8 +761,8 @@ class TestZshCompletionBehaviour(_ShellHarness):
         offered, insert = self._offer("ck", "space", "")
         self.assertEqual(
             sorted(offered),
-            sorted(["list", "create", "rename", "move", "swap",
-                    "reorder", "delete"]),
+            sorted(["list", "aliases", "alias", "unalias", "create",
+                    "rename", "move", "swap", "reorder", "delete"]),
         )
         self.assertEqual(insert, "")
 
