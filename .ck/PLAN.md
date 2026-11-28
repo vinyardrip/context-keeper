@@ -18,5 +18,5 @@
 - [x] FEAT: ck <space> move/swap/reorder — task reordering inside spaces (parity with project commands) <!-- id: aq96ndsg -->
 - [ ] Push backlog: 37 непушенных коммитов в 8 репо по ~/projects (grand-mebel 9 — сначала проверить содержимое); без remote: ck_test(6), cfs_next(5), avto-calculator(2) — решить, заводить ли remote <!-- id: 1xkwlvw4 -->
 - [x] добавить в пространства удаление задач(ck local delete 1, ck local delete 1-4, ck local delete 1 3 5) <!-- id: 35167ego -->
-- [ ] алиасы для пространств как у задач <!-- id: 5frceikh -->
-- [ ] доабвить в справку синтаксис удаления задач из пространств <!-- id: hj1myya3 -->
+- [x] алиасы для пространств как у задач <!-- id: 5frceikh -->
+- [x] доабвить в справку синтаксис удаления задач из пространств <!-- id: hj1myya3 -->
