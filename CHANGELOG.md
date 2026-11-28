@@ -8,6 +8,19 @@ uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Role prompt templates (`templates/prompts/`): `architect.md`,
+  `reviewer.md`, `maintainer.md` plus an index README — each embeds the
+  same strict PLAN.md formatting rules as the default prompt and adds a
+  role workflow on top.
+
+### Fixed
+
+- `ck st` no longer prints the auto-resolved `[>] Next` candidate twice
+  when it carries a process note (duplicate title in `[>] Next` and
+  `[~] Paused`). The note now renders under the Next line; the Paused
+  block keeps listing noted open tasks EXCEPT the Next candidate.
+  Spec test updated; a regression pins the noted-backlog rule for
+  tasks BEHIND the Next candidate.
 - Space aliases: `ck space alias <alias> <space>` binds a short
   user-defined name to an existing space, `ck space aliases` lists
   bindings, `ck space unalias <alias>` removes one. `ck <alias>

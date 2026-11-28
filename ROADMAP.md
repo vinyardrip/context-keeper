@@ -46,7 +46,7 @@ Current version: v0.14.4
 - [x] Startup version check для standalone-установок: GitHub releases API + non-intrusive `ck update` notice, throttle 24h (`v0.8.11`)
 - [x] Global default spaces (local/remote): Automatic initialization of default global task spaces regardless of the current working directory, with strict preservation of existing space files (`v0.8.12`)
 - [ ] Подготовка клиентского модуля синхронизации состояний (`.ck/state.json`)
-- [ ] Дополнительные шаблоны `prompt.md` для ролей ИИ
+- [ ] Дополнительные шаблоны `prompt.md` для ролей ИИ → выполнено в v0.14.4 (`templates/prompts/`)
 - [ ] Экспорт и инжекция контекста в сторонние инструменты
 - [ ] `ck diff`: вывод изменений с момента последнего сохранения
 - [ ] `ck undo`: отмена последнего `ck save` и откат коммита

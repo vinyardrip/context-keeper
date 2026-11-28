@@ -636,10 +636,12 @@ class TestWorkContext(_IsolatedHome, unittest.TestCase):
         self.assertLess(focus_idx, note_idx)
         self.assertLess(note_idx, work_idx)
 
-    def test_note_renders_under_paused_block_for_next_candidate(self):
+    def test_note_renders_under_next_not_as_paused_duplicate(self):
         """A note on the auto-resolved ``[>] Next`` candidate is NOT
-        hidden by the focus state — the noted open task surfaces in
-        the ``[~] Paused`` block with its scratchpad."""
+        hidden by the focus state — it renders UNDER the Next line.
+        The task itself is display-only Next (not parked), so the
+        ``[~] Paused`` block must NOT repeat it (bug hz1h95a0: the
+        duplicate title)."""
         with tempfile.TemporaryDirectory() as td:
             ck = self._ck(Path(td), "# P\n- [ ] alpha\n- [ ] beta\n")
             ck.set_note("backing later")
@@ -647,12 +649,28 @@ class TestWorkContext(_IsolatedHome, unittest.TestCase):
             out = _render_local_status(ck, tl, palette=ckui.Palette(False))
         self.assertIn("[>] Next:", out)
         self.assertIn("- [1] alpha [ ]", out)
-        self.assertIn("    [~] Paused:", out)
-        self.assertIn("- [1] alpha", out)
         self.assertIn("* Note: backing later", out)
-        paused_idx = out.index("    [~] Paused:")
+        next_idx = out.index("[>] Next:")
         note_idx = out.index("* Note: backing later")
-        self.assertLess(paused_idx, note_idx)
+        self.assertLess(next_idx, note_idx)
+        # The hz1h95a0 fix: no duplicate row in the Paused block.
+        self.assertIn("    [~] Paused: (none)", out)
+        self.assertEqual(out.count("- [1] alpha"), 1)
+
+    def test_noted_open_task_behind_next_stays_in_paused(self):
+        """An OPEN task WITH a note that is NOT the Next candidate
+        still surfaces in the ``[~] Paused`` block (the v0.12
+        noted-backlog rule is unchanged by the hz1h95a0 fix)."""
+        with tempfile.TemporaryDirectory() as td:
+            ck = self._ck(Path(td), "# P\n- [ ] alpha\n- [ ] beta\n")
+            ck.set_note("beta scratchpad", task_id=2)
+            tl = parse_plan(ck.plan_file.read_text(encoding="utf-8"))
+            out = _render_local_status(ck, tl, palette=ckui.Palette(False))
+        self.assertIn("[>] Next:", out)
+        self.assertIn("- [1] alpha [ ]", out)
+        self.assertIn("    [~] Paused:", out)
+        self.assertIn("- [2] beta", out)
+        self.assertIn("* Note: beta scratchpad", out)
 
     def test_note_survives_focus_switch_and_renders_under_paused(self):
         """Focusing another task never swallows the note: it travels

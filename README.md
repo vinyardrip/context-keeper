@@ -1558,7 +1558,7 @@ Logs go **exclusively** to `stderr` and `.sandbox/dev.log` — `stdout` stays co
 ## 🗺 Roadmap
 
 ### Active / Pending Features
-- [ ] Write additional prompt.md templates for different AI roles
+- [x] Write additional prompt.md templates for different AI roles (`templates/prompts/`: architect / reviewer / maintainer)
 - [ ] Context export/injection into external AI tools
 
 ### Ideas & Discussion (Backlog v0.5+)
@@ -2644,7 +2644,7 @@ CK_DEBUG=1 ./ck-dev add "traced"    # или: ./ck-dev -v add "traced"
 ## 🗺 Roadmap
 
 ### Активные / запланированные задачи
-- [ ] Написать дополнительные шаблоны prompt.md для разных ролей ИИ
+- [x] Написать дополнительные шаблоны prompt.md для разных ролей ИИ (`templates/prompts/`: architect / reviewer / maintainer)
 - [ ] Настроить механизмы экспорта/инжекции контекста в сторонние ИИ-инструменты
 
 ### Идеи и обсуждения (бэклог v0.5+)

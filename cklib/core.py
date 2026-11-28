@@ -1585,14 +1585,14 @@ class ContextKeeper:
     # COMMAND: delete / rm (remove a task from PLAN.md)
     # ------------------------------------------------------------------ #
 
-    def resolve_task_ref(self, token: str) -> Optional[int]:
+    def resolve_task_ref(self, ref: str) -> Optional[int]:
         """Resolve ONE task reference token to a positional ID.
 
         Accepts a positional ID (``3``) or a STABLE uuid
         (``a1b2c3d4``, v0.13.0's ``<!-- id: ... -->`` comment). The
         uuid is the address that survives every delete/reindex, so
         interactive commands can take it anywhere a positional ID is
-        expected. Returns ``None`` when the token is neither a valid
+        expected. Returns ``None`` when the ref is neither a valid
         integer nor a known uuid — the caller keeps its standard
         "invalid/unknown ID" error path.
 
@@ -1601,10 +1601,10 @@ class ContextKeeper:
         """
         self._require_bound_plan()
         try:
-            return int(token)
+            return int(ref)
         except ValueError:
             pass
-        task = self._load_plan().by_uuid(token)
+        task = self._load_plan().by_uuid(ref)
         return task.id if task is not None else None
 
     def task_summary(self, task_id: int) -> dict:
@@ -4508,6 +4508,12 @@ def _render_local_status(ck: ContextKeeper, tl: TaskList,
             + _due_suffix(t, p)
             + _stable_suffix(t, p)
         )
+        # BUG FIX (hz1h95a0) companion: the Next candidate is excluded
+        # from the Paused block below, so its process note renders
+        # HERE — the note stays visible, the duplicate title does not.
+        note_entries = _coerce_note_entries(t.notes or ()) \
+            or _coerce_note_entries(getattr(t, "note", ""))
+        lines.extend(_note_display_lines(note_entries, "         ", p))
     else:
         lines.append(p.muted("    [>] Next: (no open tasks)"))
 
@@ -4516,6 +4522,13 @@ def _render_local_status(ck: ContextKeeper, tl: TaskList,
     #    surfaces noted open tasks here instead (the closest analogue).
     paused_display: list = []  # (id, title, entries) triples
     paused_ids: set = set()
+    # BUG FIX (hz1h95a0): the ``Next`` candidate is DISPLAY-ONLY — the
+    # first open task is neither focused nor parked, so repeating it
+    # in the Paused block showed the same title twice. A noted open
+    # task stays visible in Paused EXCEPT the one already shown as
+    # Next (its note travels with the Next line instead).
+    next_candidate_id = tl.open[0].id if (focus is None and tl.open) \
+        else None
     for entry in ck._paused_tasks():
         p_task = tl.by_id(entry["id"])
         if p_task is None or p_task.status == TaskStatus.DONE:
@@ -4523,6 +4536,8 @@ def _render_local_status(ck: ContextKeeper, tl: TaskList,
         if focus is not None and p_task.id == focus.id:
             continue
         if p_task.id in paused_ids:
+            continue
+        if next_candidate_id is not None and p_task.id == next_candidate_id:
             continue
         p_entries = _coerce_note_entries(entry.get("notes")) \
             or _coerce_note_entries(entry.get("note", ""))
@@ -5270,7 +5285,7 @@ def _render_standard_grid(title: str, first_header: str, rows: list, *,
 
 
 # Plain TEXT of the dashboard footer tip. It carries NO literal badge
-# token: :func:`_render_standard_grid` wraps it in a styled ``[i]``
+# text; :func:`_render_standard_grid` wraps it in a styled ``[i]``
 # badge using the effective palette, so the footer honours NO_COLOR
 # instead of hard-coding escapes at import time.
 _DASH_FOOTER_TEXT = (
