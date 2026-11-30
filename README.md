@@ -2,7 +2,7 @@
 Minimalist Unix-way "external memory" for developers
 Минималистичная «внешняя память» разработчика в стиле Unix
 
-[![version](https://img.shields.io/badge/version-0.14.7-blue)]()
+[![version](https://img.shields.io/badge/version-0.14.8-blue)]()
 [![python](https://img.shields.io/badge/python-3.8%2B-blue)]()
 [![platform](https://img.shields.io/badge/platform-linux%20%7C%20macOS-lightgrey)]()
 [![license](https://img.shields.io/badge/license-MIT-green)]()
@@ -46,6 +46,7 @@ Context Keeper (ck) acts as a bridge between your brain, AI agents, and Git, per
 - Context-aware `ck list`: on a terminal it opens with `[i] project: <name> — <path> (<N> open)`, while piped/redirected output stays byte-identical; outside every project it lists up to 10 registered projects (then points at `ck dashboard`), each addressable as `ck list <project_name>` from any directory
 - ROADMAP mirroring: `ck done` flips a matching `- [ ]` / `- [>]` / `- [~]` line in the project `ROADMAP.md` to `- [x]` — exact title match only, best-effort (a missing file or an I/O error never breaks `done`)
 - AI-Ready: Optimized context preservation for AI workflows
+- AI Drafts: `ck summarize` asks an external AI command (`CK_AI_CMD`, prompt on STDIN / answer on STDOUT) for a short status digest; `ck suggest` drafts a Conventional Commits message and `ck suggest --note` a process note for the active task — `--print-prompt` prints the exact prompt without calling a model, and ck stores no credentials
 - Self-Contained: Templates embedded in the package
 - Self-Installer: ck install / ck uninstall (user-level physical copy — a regular executable file, never a symlink; no sudo)
 - Self-Updater: ck update (git fetch + `pull --ff-only` for checkouts; in-place `install.sh` refresh for standalone installs, preserving `.ck/`; refuses on dirty work tree)
@@ -110,7 +111,7 @@ ln -sf "$(pwd)/ROADMAP.md" "$(pwd)/.ck/PLAN.md"
 
 ### Verify
 ```bash
-ck -v    # → ck version 0.14.7
+ck -v    # → ck version 0.14.8
 ```
 
 ---
@@ -164,6 +165,8 @@ ck -v    # → ck version 0.14.7
 | ck log | Open HISTORY.md in your editor (see [Editor Resolution](#editor-resolution)) |
 | ck log --all | View the full history: every rotation archive (`.md.gz` decompressed / legacy `.md.bak`, oldest first) concatenated with the current HISTORY.md |
 | ck export | Assemble the AI context report on STDOUT: PLAN.md + HISTORY.md + `git log -n 5 --oneline` as ONE clean Markdown document (plain text, no ANSI) — copy-paste it straight into an AI chat. See [AI Workflow](#ai-workflow) |
+| ck summarize [--print-prompt] | Ask the external AI command (`CK_AI_CMD`) for a short project status digest (focus, progress, blockers, one suggested next step) built from the same context as `ck export` plus a bounded working-tree summary. `--print-prompt` prints the exact prompt and exits 0 without calling the command. Missing configuration exits 2; command failures exit 1. See [AI Drafts](#ai-drafts-ck-summarize--ck-suggest) |
+| ck suggest [--note] [--print-prompt] | Ask the external AI command for ONE draft: a Conventional Commits message by default, or a 1-3 sentence process note for the active task with `--note`. The answer goes to STDOUT only and is never applied automatically; one surrounding Markdown fence is unwrapped. `--print-prompt` is the offline escape hatch. See [AI Drafts](#ai-drafts-ck-summarize--ck-suggest) |
 | ck diff [--stat] | Show Context Keeper artifact changes since the last save commit: `git diff HEAD` restricted to `.ck/PLAN.md`, `.ck/JOURNAL.md`, `.ck/HISTORY.md`, `.ck/prompt.md`, `.ck/README.md`, root `PLAN.md` and `ROADMAP.md` (v0.14.5). Unrelated project files never leak into the output; `--stat` prints the compact summary. Clean state prints `No changes since the last save commit`; outside a Git repository — exit 1 with a hint (initialize via `ck save` or `git init`). Read-only, both argparse and legacy dispatch share one path |
 | ck undo | Undo the LAST `ck save` checkpoint (v0.14.6): reverts the save commit's effect on the ck artifacts only (non-ck changes survive) and drops its JOURNAL.md entry (a timestamped `.bak` keeps the old journal). Fail-closed gates: Git repo required, HEAD must not be pushed to any remote, and the commit subject must match the journal tail (a manual commit is never mistaken for a save); interactive `[y/N]` confirmation names the exact target, `-y` bypasses it for automation. Exit 1 on any blocked gate |
 | ck export --task \<ID\> | Export a single task: its line, status and process notes. The ID is looked up in PLAN.md first (the numbering `ck list` prints), then positionally in HISTORY.md (1 = the oldest completed entry). Unknown ID → exit 1 |
@@ -919,6 +922,45 @@ logs, the section prints a muted note instead of disappearing.
 
 Flags combine: `ck export --task 7 --with-errors`.
 
+### AI Drafts (`ck summarize` / `ck suggest`)
+
+`ck` can hand the same context to an external AI command. It never calls a
+provider API itself and never stores credentials: point `CK_AI_CMD` at any
+command that reads a prompt from STDIN and writes the answer to STDOUT.
+
+```bash
+export CK_AI_CMD='llm -m gpt-4o-mini'   # or your own wrapper script
+ck summarize                             # short status digest
+ck suggest                               # Conventional Commits message draft
+ck suggest --note                        # process-note draft for the active task
+```
+
+`ck summarize` covers focus, progress, blockers and one suggested next step.
+`ck suggest` drafts a commit message from the plan, history, recent commits and
+the current working-tree summary; `--note` narrows the context to the active
+task and asks for 1-3 factual sentences. Answers go to STDOUT unchanged (one
+surrounding Markdown fence is unwrapped), so they compose with your normal
+tools:
+
+```bash
+ck suggest | git commit -F -
+ck note 3 "$(ck suggest --note)"
+```
+
+Drafts are suggestions, never applied automatically: review before using.
+Without a configured command, `--print-prompt` prints the exact prompt and
+exits 0 — pipe it to any tool or use it to inspect the context:
+
+```bash
+ck summarize --print-prompt | your-ai-tool
+```
+
+`CK_AI_TIMEOUT` overrides the 120-second command deadline. `CK_AI_CMD` is split
+with shell-like quoting but executed **without a shell**, so pipes, redirects
+and `$VARIABLES` are not expanded — put those in a wrapper script. The prompt
+contains the full plan/history context (and a bounded working-tree diff), so
+only configure a command you trust with that data.
+
 ---
 
 ## Process Notes & Unfocused / Paused Context (`[~]`)
@@ -1348,6 +1390,8 @@ When `HISTORY.md` or `JOURNAL.md` reaches `HISTORY_LIMIT` entries it is rotated 
 | `CK_CONFIG_DIR` | Override `~/.config/ck/` (useful for tests, CI) |
 | `CK_BIN` | Absolute path to the `ck` binary used by shell completion (set by `ck-dev`) |
 | `CK_HISTORY_LIMIT` / `CK_MAX_BAK_FILES` / `CK_COMPRESS_ARCHIVES` | Runtime overrides for the history-rotation parameters above |
+| `CK_AI_CMD` | External AI command for `ck summarize` / `ck suggest` (prompt on STDIN, answer on STDOUT) |
+| `CK_AI_TIMEOUT` | Deadline in seconds for `CK_AI_CMD` (default 120) |
 | `CK_DISABLE_UPDATE_CHECK` | `1` disables the startup update probe |
 | `CK_DEBUG` | `1` writes the debug log to `.sandbox/dev.log` |
 | `NO_COLOR` | Disables ANSI styling |
@@ -1570,7 +1614,7 @@ Logs go **exclusively** to `stderr` and `.sandbox/dev.log` — `stdout` stays co
 ### Ideas & Discussion (Backlog v0.5+)
 - [x] `ck diff`: show context/plan changes since the last save → shipped in v0.14.5 (`ck diff [--stat]`)
 - [x] `ck undo`: safely undo the last `ck save` and revert the commit (v0.14.6: journal-aware, pushed-HEAD guard)
-- [ ] AI-summary (`ck suggest` / `ck summarize`): AI-generated commit messages / notes
+- [x] AI-summary (`ck suggest` / `ck summarize`): AI-generated commit messages / notes → shipped in v0.14.8 (external `CK_AI_CMD`, `--print-prompt` offline mode)
 - [ ] Interactive Plan: manage PLAN.md tasks directly from the CLI / TUI
 
 ### Completed
@@ -1661,6 +1705,7 @@ Context Keeper (ck) служит мостом между вашим разумо
 - Контекстный `ck list`: на терминале вывод начинается с `[i] project: <name> — <path> (<N> open)`, а при пайпе/редиректе остаётся байт-в-байт прежним; вне проекта команда показывает до 10 зарегистрированных проектов (дальше — указатель на `ck dashboard`), и каждый адресуется как `ck list <project_name>` из любого каталога
 - Зеркалирование в ROADMAP: `ck done` переключает совпадающую строку `- [ ]` / `- [>]` / `- [~]` в `ROADMAP.md` на `- [x]` — только при точном совпадении заголовка, best-effort (отсутствие файла или ошибка I/O не ломают `done`)
 - Поддержка AI
+- AI-черновики: `ck summarize` передаёт контекст внешней AI-команде (`CK_AI_CMD`, промпт в STDIN / ответ в STDOUT) и просит короткий статус проекта; `ck suggest` готовит сообщение в стиле Conventional Commits, а `ck suggest --note` — процессную заметку для активной задачи; `--print-prompt` печатает точный промпт без вызова модели, а ck не хранит никаких ключей
 - Глобальный реестр проектов и панель мониторинга
 - Fail-closed блокировка файлов, атомарная запись
 - Дев-режим с песочницей: `ck-dev` выполняет команды в режиме «только чтение» реальных данных, все записи уходят в git-ignored `.sandbox/` (`ck-clean` очищает её); глобальные пространства строго изолированы в `.sandbox/config/spaces/`; `ck-dev sandbox setup` строит одноразовое окружение-макет с объёмными тестовыми данными, `ck dev emulate` — интерактивный стресс-эмулятор ротации истории (3 цикла, `.md.gz`-архивы, FIFO-очистка) внутри `.sandbox/projects/sandbox_stress`
@@ -2250,6 +2295,47 @@ ck export --with-errors
 
 Флаги комбинируются: `ck export --task 7 --with-errors`.
 
+### AI-черновики (`ck summarize` / `ck suggest`)
+
+`ck` может передать тот же контекст внешней AI-команде. Он не обращается
+к API провайдеров напрямую и не хранит ключи: укажите в `CK_AI_CMD`
+любую команду, которая читает промпт из STDIN и пишет ответ в STDOUT.
+
+```bash
+export CK_AI_CMD='llm -m gpt-4o-mini'   # или собственный wrapper-скрипт
+ck summarize                             # короткий статус проекта
+ck suggest                               # черновик Conventional Commits
+ck suggest --note                        # черновик заметки для активной задачи
+```
+
+`ck summarize` покрывает фокус, прогресс, блокеры и один следующий шаг.
+`ck suggest` готовит сообщение коммита по плану, истории, последним коммитам
+и сводке рабочего дерева; `--note` сужает контекст до активной задачи и
+просит 1-3 фактических предложения. Ответ печатается в STDOUT без изменений
+(одинарный окружающий Markdown-fence снимается), поэтому он композится с
+обычными инструментами:
+
+```bash
+ck suggest | git commit -F -
+ck note 3 "$(ck suggest --note)"
+```
+
+Черновики — только предложения, они никогда не применяются автоматически:
+проверьте ответ перед использованием. Если команда не настроена,
+`--print-prompt` напечатает точный промпт и завершится с кодом 0 — его можно
+передать любому инструменту или использовать для проверки контекста:
+
+```bash
+ck summarize --print-prompt | your-ai-tool
+```
+
+`CK_AI_TIMEOUT` переопределяет 120-секундный лимит выполнения команды.
+`CK_AI_CMD` разбивается по правилам shell-квотирования, но выполняется
+**без shell**, поэтому пайпы, редиректы и `$ПЕРЕМЕННЫЕ` не раскрываются —
+оформите их в wrapper-скрипт. Промпт содержит полный контекст плана/истории
+(и ограниченный diff рабочего дерева), поэтому настраивайте только команду,
+которой доверяете эти данные.
+
 ---
 
 ## Процессные заметки и контекст `[~]` (paused)
@@ -2464,6 +2550,8 @@ export EDITOR="nano"  # используется, если VISUAL не зада�
 | `CK_CONFIG_DIR` | Переопределяет `~/.config/ck/` (полезно для тестов и CI) |
 | `CK_BIN` | Абсолютный путь к `ck` для автодополнения shell (выставляет `ck-dev`) |
 | `CK_HISTORY_LIMIT` / `CK_MAX_BAK_FILES` / `CK_COMPRESS_ARCHIVES` | Переопределяют параметры ротации истории (см. выше) |
+| `CK_AI_CMD` | Внешняя AI-команда для `ck summarize` / `ck suggest` (промпт в STDIN, ответ в STDOUT) |
+| `CK_AI_TIMEOUT` | Лимит выполнения `CK_AI_CMD` в секундах (по умолчанию 120) |
 | `CK_DISABLE_UPDATE_CHECK` | `1` отключает проверку обновлений при старте |
 | `CK_DEBUG` | `1` пишет отладочный лог в `.sandbox/dev.log` |
 | `NO_COLOR` | Отключает ANSI-оформление |
@@ -2657,7 +2745,7 @@ CK_DEBUG=1 ./ck-dev add "traced"    # или: ./ck-dev -v add "traced"
 ### Идеи и обсуждения (бэклог v0.5+)
 - [x] `ck diff`: вывод изменений в контексте/плане с момента последнего сохранения (`ck diff [--stat]`, v0.14.5)
 - [x] `ck undo`: безопасная отмена последнего `ck save` и откат коммита (v0.14.6: сверка с журналом, защита запушенного HEAD)
-- [ ] AI-summary (`ck suggest` / `ck summarize`): генерация commit message / заметки через ИИ
+- [x] AI-summary (`ck suggest` / `ck summarize`): генерация commit message / заметки через ИИ → выполнено в v0.14.8 (внешний `CK_AI_CMD`, офлайн-режим `--print-prompt`)
 - [ ] Interactive Plan: управление задачами в PLAN.md прямо из CLI / TUI
 
 ### Завершённые

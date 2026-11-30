@@ -4,6 +4,30 @@ All notable changes to Context Keeper are documented here. The format
 follows [Keep a Changelog](https://keepachangelog.com/) and the project
 uses [Semantic Versioning](https://semver.org/).
 
+## [0.14.8] - 2026-11-30
+
+### Added
+
+- `ck summarize`: assemble the project context (PLAN, HISTORY, recent
+  commits and a bounded working-tree summary) and ask an EXTERNAL AI
+  command for a concise status digest covering focus, progress,
+  blockers and one suggested next step.
+- `ck suggest [--note]`: the same external-AI bridge, tuned for a
+  single draft — a Conventional Commits message by default, or 1-3
+  factual process-note sentences for the active task with `--note`.
+  Answers go to STDOUT only and are never applied automatically.
+- The AI bridge is provider-neutral and stores no credentials:
+  `CK_AI_CMD` is a command that reads the prompt from STDIN and
+  writes the answer to STDOUT (shlex-split, executed WITHOUT a
+  shell); `CK_AI_TIMEOUT` overrides the 120-second deadline.
+  `--print-prompt` prints the exact prompt and exits 0 without
+  invoking the command, so the feature works offline and composes
+  with any tool. Missing configuration exits 2; a missing binary,
+  non-zero exit, timeout or empty answer exits 1 with a clean error.
+- Help, shell completion (bash/zsh), README (EN+RU) and the CHANGELOG
+  document the new commands. Covered by `tests/test_ai_summary.py`
+  (19 tests).
+
 ## [0.14.7] - 2026-11-30
 
 ### Added

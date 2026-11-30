@@ -19,6 +19,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable, Optional, Tuple
 
+from . import ai
 from . import git as gith
 from . import registry
 from . import spaces
@@ -3392,6 +3393,53 @@ class ContextKeeper:
             return path.read_text(encoding="utf-8").rstrip()
         except (OSError, UnicodeDecodeError):
             return None
+
+    # ------------------------------------------------------------------ #
+    # COMMAND: summarize / suggest (external-AI prompts, STDOUT)          #
+    # ------------------------------------------------------------------ #
+
+    def ai_summary_prompt(self) -> str:
+        """Build the ``ck summarize`` prompt from the full project context.
+
+        Reuses :meth:`export_report` (PLAN + HISTORY + recent commits)
+        and appends a compact working-tree summary when the project is
+        a dirty Git repository. The AI command itself is invoked by the
+        CLI layer; this method is read-only and never talks to a model.
+        """
+        return ai.summary_prompt(self._ai_context())
+
+    def ai_suggest_prompt(self, *, note: bool = False) -> str:
+        """Build the ``ck suggest`` prompt (commit message or note draft).
+
+        ``note=True`` targets the ACTIVE task (focused, otherwise the
+        first open task) and embeds only that task's block; the default
+        embeds the full project export. Raises ``ValueError`` when a
+        note draft is requested but the plan has no active task.
+        """
+        if not note:
+            return ai.commit_prompt(self._ai_context())
+        active = self._load_plan().active()
+        if active is None:
+            raise ValueError(
+                "No active task to write a note for "
+                "(add one with `ck add <text>`).")
+        report = self.export_report(task_id=active.id)
+        return ai.note_prompt(self._ai_context(report=report))
+
+    def _ai_context(self, *, report: Optional[str] = None) -> str:
+        """Project context plus a bounded working-tree summary.
+
+        ``report`` lets the note draft reuse the single-task export
+        instead of the full project report. Git reads are best-effort:
+        a clean tree or a missing repository adds nothing.
+        """
+        context = report if report is not None else self.export_report()
+        if self.root is not None:
+            summary = gith.worktree_summary(self.root)
+            if summary:
+                context = (f"{context.rstrip()}\n\n"
+                           f"## Working Tree\n\n{summary}")
+        return context
 
     # ------------------------------------------------------------------ #
     # COMMAND: update (git pull --ff-only / standalone in-place refresh)  #

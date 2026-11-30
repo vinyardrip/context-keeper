@@ -355,6 +355,53 @@ def diff_ck_stat(path: Path | None = None,
                 cwd=cwd, timeout=15.0)
 
 
+def worktree_summary(path: Path | None = None,
+                     *, max_lines: int = 40) -> str:
+    """Read-only summary of uncommitted changes for AI prompts.
+
+    Returns ``git status --short`` (tracked + untracked entries),
+    ``git diff --stat HEAD`` (compact line counts) and a bounded
+    unified diff of the ck artifacts as plain text. Every block is
+    capped at ``max_lines`` so a large dirty tree cannot flood a
+    prompt. A clean tree, a missing repository or an unavailable Git
+    binary yields an empty string.
+    """
+    cwd = str(path) if path else None
+    blocks: list[str] = []
+    status = _run(["status", "--short", "--untracked-files=normal"],
+                  cwd=cwd, timeout=5.0)
+    if status.returncode == 0:
+        lines = status.stdout.rstrip().splitlines()
+        if lines:
+            blocks.append("Status:\n" + _cap_lines(lines, max_lines))
+    diff = _run(["diff", "--stat", "HEAD"], cwd=cwd, timeout=10.0)
+    if diff.returncode == 0:
+        lines = diff.stdout.rstrip().splitlines()
+        if lines:
+            blocks.append("Diff stat:\n" + _cap_lines(lines, max_lines))
+    # Actual ck-artifact changes (PLAN/JOURNAL/HISTORY) are the direct
+    # subject of a `ck save` checkpoint; include a bounded diff so the
+    # draft commit message can describe WHAT changed in the plan, not
+    # just which files moved.
+    ck_diff = _run(["diff", "HEAD", "--", *CK_DIFF_PATHS],
+                   cwd=cwd, timeout=10.0)
+    if ck_diff.returncode == 0:
+        lines = ck_diff.stdout.rstrip().splitlines()
+        if lines:
+            blocks.append("Diff (ck artifacts):\n"
+                          + _cap_lines(lines, max_lines))
+    return "\n\n".join(blocks)
+
+
+def _cap_lines(lines: list[str], max_lines: int) -> str:
+    """Join at most ``max_lines`` lines plus a truncation marker."""
+    if max_lines < 1:
+        return "... (truncated)"
+    if len(lines) <= max_lines:
+        return "\n".join(lines)
+    return "\n".join(lines[:max_lines]) + "\n... (truncated)"
+
+
 # ---------------------------------------------------------------------------
 # ck undo (v0.14.6): revert the last save commit (plan checkpoint)
 # ---------------------------------------------------------------------------

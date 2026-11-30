@@ -79,6 +79,8 @@ _HELP_GROUPS: List[tuple] = [
         ("notify --check", "Due-date check for cron (exit 1 when due)"),
         ("dashboard [-v]", "Cross-project dashboard"),
         ("export", "Assemble AI context (PLAN+HISTORY+git log) on STDOUT"),
+        ("summarize", "AI status digest (external command via CK_AI_CMD)"),
+        ("suggest", "AI-drafted commit message (--note: process note)"),
         ("diff [--stat]", "Plan changes since the last save commit"),
         ("undo", "Undo the last ck save (journal entry + commit)"),
     ]),
@@ -228,7 +230,7 @@ _NOTIFIER_COMMANDS = frozenset({"done", "save"})
 # dangling (the keeper is rootless there, not broken).
 _LOCAL_ONLY_COMMANDS = frozenset({
     "init", "start", "done", "add", "note", "notes", "desc", "notify",
-    "save", "edit", "log", "export",
+    "save", "edit", "log", "export", "summarize", "suggest",
 })
 # ``delete`` / ``rm`` are deliberately NOT local-only: with
 # ``-s <space>`` they mutate a GLOBAL space and must work even when
@@ -512,6 +514,26 @@ def build_parser() -> "argparse.ArgumentParser":
         help="Append the latest error logs (*.log / *.err) found in "
              "airlock/ and tests/ under the project root",
     )
+    p_summarize = sub.add_parser(
+        "summarize",
+        help="AI status digest of the project (external command via "
+             "CK_AI_CMD; --print-prompt skips the model)")
+    p_summarize.add_argument(
+        "--print-prompt", dest="print_prompt", action="store_true",
+        help="Print the assembled prompt instead of invoking the AI "
+             "command")
+    p_suggest = sub.add_parser(
+        "suggest",
+        help="AI-drafted commit message (--note: a process note for the "
+             "active task; --print-prompt skips the model)")
+    p_suggest.add_argument(
+        "--note", action="store_true",
+        help="Draft a process note for the active task instead of a "
+             "commit message")
+    p_suggest.add_argument(
+        "--print-prompt", dest="print_prompt", action="store_true",
+        help="Print the assembled prompt instead of invoking the AI "
+             "command")
     p_diff = sub.add_parser(
         "diff", help="Show .ck/PLAN.md (and ck artifact) changes since "
         "the last save commit (--stat: compact)")
@@ -642,7 +664,7 @@ _LEGACY_CHOICES = (
     "local", "remote", "today", "week", "month", "year", "space",
     "completion",
     "dev", "sandbox", "ck-clean",
-    "export", "diff", "undo",
+    "export", "summarize", "suggest", "diff", "undo",
 )
 
 # Space-routed actions: `ck <space> <action> [...]` dispatches to
@@ -726,6 +748,8 @@ _LEGACY_FLAGS: dict[str, frozenset] = {
     "edit": frozenset(),
     "log": frozenset({"--all"}),
     "export": frozenset({"--task", "--with-errors"}),
+    "summarize": frozenset({"--print-prompt"}),
+    "suggest": frozenset({"--note", "--print-prompt"}),
     "diff": frozenset({"--stat"}),
     "undo": frozenset({"-y", "--yes"}),
     "info": frozenset(),
@@ -1457,6 +1481,13 @@ def _dispatch(argv: Optional[List[str]] = None) -> int:
         elif args.command == "export":
             return _run_export(ck, task_id=args.task,
                                with_errors=args.with_errors)
+        elif args.command == "summarize":
+            return _run_summarize(
+                ck, print_prompt=getattr(args, "print_prompt", False))
+        elif args.command == "suggest":
+            return _run_suggest(
+                ck, note=getattr(args, "note", False),
+                print_prompt=getattr(args, "print_prompt", False))
         elif args.command == "register":
             path = Path(args.path).resolve() if args.path else None
             entry = ck.register(path=path, name=args.name)
@@ -2806,6 +2837,52 @@ def _run_export(ck: ContextKeeper, *, task_id: Optional[int] = None,
     return 0
 
 
+def _run_ai_prompt(prompt: str, *, print_prompt: bool) -> int:
+    """Shared tail of ``ck summarize`` / ``ck suggest``.
+
+    ``--print-prompt`` is the offline escape hatch: print the exact
+    prompt and exit 0 without touching the configured AI command.
+    Otherwise the prompt is piped to ``CK_AI_CMD``. Exit codes:
+    0 success, 2 missing/broken configuration, 1 command failure.
+    """
+    from . import ai
+
+    if print_prompt:
+        print(prompt)
+        return 0
+    try:
+        answer = ai.run_prompt(prompt)
+    except ai.AiNotConfigured as e:
+        _print_error(f"ERROR: {e}")
+        return 2
+    except ai.AiError as e:
+        _print_error(f"ERROR: {e}")
+        return 1
+    print(answer)
+    return 0
+
+
+def _run_summarize(ck: ContextKeeper, *, print_prompt: bool = False) -> int:
+    """Run ``ck summarize`` (AI status digest on STDOUT)."""
+    try:
+        prompt = ck.ai_summary_prompt()
+    except ValueError as e:
+        _print_error(f"ERROR: {e}")
+        return 1
+    return _run_ai_prompt(prompt, print_prompt=print_prompt)
+
+
+def _run_suggest(ck: ContextKeeper, *, note: bool = False,
+                 print_prompt: bool = False) -> int:
+    """Run ``ck suggest`` (AI-drafted commit message or process note)."""
+    try:
+        prompt = ck.ai_suggest_prompt(note=note)
+    except ValueError as e:
+        _print_error(f"ERROR: {e}")
+        return 1
+    return _run_ai_prompt(prompt, print_prompt=print_prompt)
+
+
 def _legacy_dispatch(raw: List[str]) -> int:
     """Dispatch legacy positional invocations (preserves old UX)."""
     cmd, rest = raw[0], raw[1:]
@@ -3072,6 +3149,13 @@ def _legacy_dispatch(raw: List[str]) -> int:
                 print(ck.read_full_history())
             else:
                 ck.edit_log()
+        elif cmd == "summarize":
+            return _run_summarize(
+                ck, print_prompt=("--print-prompt" in rest))
+        elif cmd == "suggest":
+            return _run_suggest(
+                ck, note=("--note" in rest),
+                print_prompt=("--print-prompt" in rest))
         elif cmd == "export":
             task_id: Optional[int] = None
             with_errors = False

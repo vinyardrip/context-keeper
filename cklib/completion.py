@@ -78,6 +78,8 @@ COMPLETION_COMMANDS: Tuple[Tuple[str, str], ...] = (
     ("edit", "open PLAN.md in the editor"),
     ("log", "open HISTORY.md in the editor"),
     ("export", "assemble AI context report on STDOUT"),
+    ("summarize", "AI status digest via an external command"),
+    ("suggest", "AI-drafted commit message or process note"),
     ("diff", "show ck artifact changes since the last save commit"),
     ("undo", "undo the last save checkpoint"),
     ("save", "save the current context"),

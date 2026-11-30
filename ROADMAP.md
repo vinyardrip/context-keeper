@@ -1,6 +1,6 @@
 # ROADMAP / PLAN
 
-Current version: v0.14.7
+Current version: v0.14.8
 
 ## Backlog
 - [x] Инициализировать базовую структуру проекта (.ck/)
@@ -50,7 +50,7 @@ Current version: v0.14.7
 - [ ] Экспорт и инжекция контекста в сторонние инструменты
 - [ ] `ck diff`: вывод изменений с момента последнего сохранения → выполнено в v0.14.5 (`ck diff [--stat]`)
 - [x] `ck undo`: отмена последнего `ck save` и откат коммита → выполнено в v0.14.6 (сверка с журналом, защита запушенного HEAD)
-- [ ] AI-summary (`ck suggest` / `ck summarize`)
+- [x] AI-summary (`ck suggest` / `ck summarize`) → выполнено в v0.14.8 (внешний `CK_AI_CMD`, `--print-prompt`, `CK_AI_TIMEOUT`)
 - [ ] Interactive Plan: управление задачами прямо из TUI
 - [x] сделать справку такой как в dpx (`v0.11.0`)
 - [x] пространство today - ежедневный сброс/архивация (`v0.12.0`)
