@@ -56,6 +56,7 @@ from .sandbox import (
 # down the page.
 _HELP_GROUPS: List[tuple] = [
     ("TASKS", [
+        ("plan", "Interactive plan session (add/start/focus/done/note)"),
         ("add <text> [--due DATE]",
          "Add a task (optional deadline: @due marker)"),
         ("start <ID>", "Focus a task (0 resets; refuses to steal focus)"),
@@ -233,6 +234,7 @@ _NOTIFIER_COMMANDS = frozenset({"done", "save"})
 _LOCAL_ONLY_COMMANDS = frozenset({
     "init", "start", "done", "add", "note", "notes", "desc", "notify",
     "save", "edit", "log", "export", "summarize", "suggest", "link",
+    "plan",
 })
 # ``delete`` / ``rm`` are deliberately NOT local-only: with
 # ``-s <space>`` they mutate a GLOBAL space and must work even when
@@ -441,6 +443,10 @@ def build_parser() -> "argparse.ArgumentParser":
     p_add.add_argument(
         "--share", dest="share", action="store_true",
         help="Mirror the task into every linked project/space")
+
+    sub.add_parser(
+        "plan", help="Interactive plan session: add / start / focus / "
+                     "done / note from one prompt")
 
     p_link = sub.add_parser(
         "link", help="Link the project with projects/spaces "
@@ -683,7 +689,7 @@ _LEGACY_CHOICES = (
     "uninstall", "update",
     "help", "list", "register", "unregister", "prune", "info",
     "move", "swap", "reorder", "migrate",
-    "delete", "rm", "link",
+    "delete", "rm", "link", "plan",
     "local", "remote", "today", "week", "month", "year", "space",
     "completion",
     "dev", "sandbox", "ck-clean",
@@ -789,6 +795,7 @@ _LEGACY_FLAGS: dict[str, frozenset] = {
     "year": frozenset(),
     "completion": frozenset({"--list-projects", "--list-spaces"}),
     "link": frozenset(),
+    "plan": frozenset(),
     "install": frozenset({"--dev"}),
     "uninstall": frozenset(),
     "update": frozenset(),
@@ -1408,6 +1415,8 @@ def _dispatch(argv: Optional[List[str]] = None) -> int:
             if args.share:
                 _share_done(ck, titles)
             _maybe_notify(ck)
+        elif args.command == "plan":
+            return _run_plan(ck)
         elif args.command == "link":
             rest = [args.link_action] if args.link_action else []
             rest.extend(getattr(args, "targets", []) or [])
@@ -2461,6 +2470,21 @@ def _print_full_plan(ck: ContextKeeper) -> None:
         print(text)
 
 
+def _run_plan(ck: ContextKeeper) -> int:
+    """``ck plan`` — the interactive plan session."""
+    from .plan_session import run_plan_session
+
+    if ck.root is None:
+        _print_error(_no_root_message())
+        return 1
+    if not ck.is_migrated():
+        _print_error(
+            "ERROR: This project predates the v0.13.0 split layout. "
+            "Run `ck migrate` first.")
+        return 1
+    return run_plan_session(ck)
+
+
 def _run_link(rest: List[str]) -> int:
     """``ck link [list|add|rm]`` — manage cross-project/space links.
 
@@ -3218,6 +3242,8 @@ def _legacy_dispatch(raw: List[str]) -> int:
                 _share_done(ck, titles)
             if notifiable:
                 _maybe_notify(ck)
+        elif cmd == "plan":
+            return _run_plan(ck)
         elif cmd == "link":
             return _run_link(rest)
         elif cmd in ("delete", "rm"):

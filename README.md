@@ -2,7 +2,7 @@
 Minimalist Unix-way "external memory" for developers
 Минималистичная «внешняя память» разработчика в стиле Unix
 
-[![version](https://img.shields.io/badge/version-0.15.0-blue)]()
+[![version](https://img.shields.io/badge/version-0.16.0-blue)]()
 [![python](https://img.shields.io/badge/python-3.8%2B-blue)]()
 [![platform](https://img.shields.io/badge/platform-linux%20%7C%20macOS-lightgrey)]()
 [![license](https://img.shields.io/badge/license-MIT-green)]()
@@ -46,6 +46,7 @@ Context Keeper (ck) acts as a bridge between your brain, AI agents, and Git, per
 - Context-aware `ck list`: on a terminal it opens with `[i] project: <name> — <path> (<N> open)`, while piped/redirected output stays byte-identical; outside every project it lists up to 10 registered projects (then points at `ck dashboard`), each addressable as `ck list <project_name>` from any directory
 - ROADMAP mirroring: `ck done` flips a matching `- [ ]` / `- [>]` / `- [~]` line in the project `ROADMAP.md` to `- [x]` — exact title match only, best-effort (a missing file or an I/O error never breaks `done`)
 - Linked contexts: `ck link add <space|project>` stores targets in `.ck/links.json` (project links are bidirectional); `ck add --share` mirrors the new task into every linked target and `ck done --share` cascades exact-title completions — one fix written once reaches the linked hosting space / sibling project
+- Interactive plan session: `ck plan` renders the active plan and runs add / start / focus / done / note from one prompt, re-rendering after every mutation; errors keep the session alive, EOF/Ctrl-C exit cleanly, and the prompt appears only on a TTY
 - AI-Ready: Optimized context preservation for AI workflows
 - AI Drafts: `ck summarize` asks an external AI command (`CK_AI_CMD`, prompt on STDIN / answer on STDOUT) for a short status digest; `ck suggest` drafts a Conventional Commits message and `ck suggest --note` a process note for the active task — `--print-prompt` prints the exact prompt without calling a model, and ck stores no credentials
 - Self-Contained: Templates embedded in the package
@@ -112,7 +113,7 @@ ln -sf "$(pwd)/ROADMAP.md" "$(pwd)/.ck/PLAN.md"
 
 ### Verify
 ```bash
-ck -v    # → ck version 0.15.0
+ck -v    # → ck version 0.16.0
 ```
 
 ---
@@ -149,6 +150,7 @@ ck -v    # → ck version 0.15.0
 | ck migrate [--apply] | One-time upgrade of a pre-0.13 project (the `.ck/state.json` monolith) to the split layout. Default is a DRY-RUN preview (`Dry run: nothing written. Re-run with --apply.`); `--apply` backs the whole `.ck/` up to `.ck_backup_<version>/`, moves completed `[x]` rows into HISTORY.md, stamps every task with a stable UUID, inlines the legacy `state.json` notes beneath their tasks, creates `JOURNAL.md` / `version` / `meta.json` / `links.json` / `AGENTS.md` and deletes `state.json`. Write commands on an unmigrated project refuse with `Run `ck migrate` to upgrade it, then retry.` |
 | ck migrate --spaces [--apply] | Batch-upgrade ALL global spaces in `~/.config/ck/spaces/` to the v0.13 inline-note format (same engine as the project migration). Default is a DRY-RUN plan (`Spaces migration plan for <dir> (schema -> v0.13):` with one `- <name>: …` line per space); `--apply` copies the spaces directory to `~/.config/ck/spaces_backup_0.13.3/` first, then per REGULAR space: completed `[x]` rows move into `<name>.HISTORY.md` as dated `<!-- id: uuid -->` ledger entries (sidecar notes travel beneath), every remaining task is stamped with a UUID, and the `<name>.json` note sidecar is inlined beneath its tasks and deleted. DAILY spaces (`today.md`) keep NO history: their completed rows are deleted permanently, exactly like the midnight rollover |
 | ck migrate --all [--apply] | The `--spaces` migration PLUS every project registered in `~/.config/ck/projects.json` (spaces first, then the projects in registry order). Prints a per-project summary — `[ok] Project <name>: migrated`, `[!] Project <name>: already at v0.13.0`, `[!] Project <name>: path missing, skipped (<path>)` — and one failing project never aborts the batch (the walk continues, exit 1 only when something failed). An empty registry answers `No registered projects; nothing to migrate.` |
+| ck plan | Interactive plan session (v0.16.0): renders a compact active-task list (marker, ID, stable UUID, focus star, due dates, note counts) and reads one command per line — `a <text>`, `s <ID\|uuid>`, `f <ID\|uuid>` (switch focus; parks the previous one), `d <ID\|spec>` (ranges/lists/UUIDs), `n <ID\|uuid> <text>`, `r`, `h`, `q`. Every mutation redraws; user errors (unknown verb/ID, empty text, focus conflict) are printed and the session continues; EOF/Ctrl-C exit 0. The prompt is TTY-only, so piped input stays byte-clean. Requires a migrated project |
 | ck add \<text\> | Add a new open task (inserted before `## Completed`). `--due YYYY-MM-DD` stamps a deadline into the line as a trailing `@due(YYYY-MM-DD)` marker (see [Deadlines](#deadlines--notifications-due-notify-check)); an invalid or impossible date is a clean usage error (exit 2). On a freshly initialized plan holding only the untouched `ck init` seed task (`Describe the first task` / `Описать первую задачу`), the seed is replaced in place instead of appending a second entry. `--share` also mirrors the task into every target set by `ck link` |
 | ck move \<ID\> \<pos\|top\|bottom\> | Move a PENDING/ACTIVE task (`[ ]` / `[>]`) to a 1-based position among the active tasks, or to the first/last slot. The other active tasks shift to close the gap; titles, status markers and the focus are left untouched |
 | ck swap \<ID1\> \<ID2\> | Exchange the positions of two active tasks |
@@ -1619,7 +1621,7 @@ Logs go **exclusively** to `stderr` and `.sandbox/dev.log` — `stdout` stays co
 - [x] AI-summary (`ck suggest` / `ck summarize`): AI-generated commit messages / notes → shipped in v0.14.8 (external `CK_AI_CMD`, `--print-prompt` offline mode)
 - [x] Cross-context links (`ck link`): `.ck/links.json` targets between projects and global spaces with reciprocal project links (`v0.15.0`)
 - [x] Linked tasks: `ck add --share` mirrors a task into linked targets, `ck done --share` cascades exact-title completions (`v0.15.0`)
-- [ ] Interactive Plan: manage PLAN.md tasks directly from the CLI / TUI
+- [x] Interactive Plan: manage PLAN.md tasks directly from the CLI / TUI (`ck plan`, v0.16.0)
 
 ### Completed
 - [x] Task deletion inside global spaces accepts single IDs, ranges (`2-4`) and lists (`1 3 5` / `1,3,5`): every target is resolved and validated before any write, deletion runs highest-ID-first so re-indexing cannot hit the wrong task, notes are archived to `<space>.HISTORY.md`, and prompts/refusals/results name the target IDs, count and space (`project` for the active project) (`v0.14.3`)
@@ -1709,6 +1711,7 @@ Context Keeper (ck) служит мостом между вашим разумо
 - Контекстный `ck list`: на терминале вывод начинается с `[i] project: <name> — <path> (<N> open)`, а при пайпе/редиректе остаётся байт-в-байт прежним; вне проекта команда показывает до 10 зарегистрированных проектов (дальше — указатель на `ck dashboard`), и каждый адресуется как `ck list <project_name>` из любого каталога
 - Зеркалирование в ROADMAP: `ck done` переключает совпадающую строку `- [ ]` / `- [>]` / `- [~]` в `ROADMAP.md` на `- [x]` — только при точном совпадении заголовка, best-effort (отсутствие файла или ошибка I/O не ломают `done`)
 - Связанные контексты: `ck link add <space|project>` хранит цели в `.ck/links.json` (связи проектов двусторонние); `ck add --share` дублирует новую задачу во все связанные цели, а `ck done --share` каскадно завершает копии с точным заголовком — одно действие доходит до связанного хостинг-пространства / соседнего проекта
+- Интерактивная сессия плана: `ck plan` показывает активный план и выполняет add / start / focus / done / note из одного промпта, перерисовывая список после каждой мутации; ошибки не выбрасывают из сессии, EOF/Ctrl-C завершают её чисто, а приглашение печатается только на TTY
 - Поддержка AI
 - AI-черновики: `ck summarize` передаёт контекст внешней AI-команде (`CK_AI_CMD`, промпт в STDIN / ответ в STDOUT) и просит короткий статус проекта; `ck suggest` готовит сообщение в стиле Conventional Commits, а `ck suggest --note` — процессную заметку для активной задачи; `--print-prompt` печатает точный промпт без вызова модели, а ck не хранит никаких ключей
 - Глобальный реестр проектов и панель мониторинга
@@ -2753,7 +2756,7 @@ CK_DEBUG=1 ./ck-dev add "traced"    # или: ./ck-dev -v add "traced"
 - [x] AI-summary (`ck suggest` / `ck summarize`): генерация commit message / заметки через ИИ → выполнено в v0.14.8 (внешний `CK_AI_CMD`, офлайн-режим `--print-prompt`)
 - [x] Связи между контекстами (`ck link`): цели в `.ck/links.json` между проектами и глобальными пространствами, двусторонние связи проектов (`v0.15.0`)
 - [x] Линкованные задачи: `ck add --share` дублирует задачу в связанные цели, `ck done --share` каскадно завершает копии с точным заголовком (`v0.15.0`)
-- [ ] Interactive Plan: управление задачами в PLAN.md прямо из CLI / TUI
+- [x] Interactive Plan: управление задачами в PLAN.md прямо из CLI / TUI (`ck plan`, v0.16.0)
 
 ### Завершённые
 - [x] Удаление задач внутри глобальных пространств принимает одиночные ID, диапазоны (`2-4`) и списки (`1 3 5` / `1,3,5`): все цели резолвятся и проверяются до записи, удаление идёт от большего ID к меньшему, поэтому реиндексация не задевает чужие задачи, заметки архивируются в `<space>.HISTORY.md`, а промпты/отказы/результаты называют ID, количество и пространство (`project` для активного проекта) (`v0.14.3`)

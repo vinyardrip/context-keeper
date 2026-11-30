@@ -69,6 +69,7 @@ COMPLETION_COMMANDS: Tuple[Tuple[str, str], ...] = (
     ("st", "status of the current project"),
     ("list", "print the task list"),
     ("dashboard", "cross-project dashboard"),
+    ("plan", "interactive plan session"),
     ("add", "add a new task"),
     ("start", "focus a task"),
     ("done", "mark task(s) done"),

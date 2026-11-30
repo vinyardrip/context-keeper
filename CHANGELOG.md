@@ -4,6 +4,29 @@ All notable changes to Context Keeper are documented here. The format
 follows [Keep a Changelog](https://keepachangelog.com/) and the project
 uses [Semantic Versioning](https://semver.org/).
 
+## [0.16.0] - 2026-11-30
+
+### Added
+
+- `ck plan`: an interactive plan session for the current project —
+  the line-oriented task manager requested as "Interactive Plan". It
+  renders a compact active-task list (marker, positional ID, stable
+  UUID, focus star, due date, note count) and reads one command per
+  line: `a <text>` (add), `s <ID|uuid>` (start; refuses to steal a
+  focus), `f <ID|uuid>` (switch focus, parking the previous task),
+  `d <ID|spec>` (complete — ranges/lists/UUIDs supported),
+  `n <ID|uuid> <text>` (append a process note), `r`, `h` and `q`.
+- Every mutation redraws the plan. User errors (unknown verb, invalid
+  ID, empty title, focus conflict) are printed and the session keeps
+  going; EOF / Ctrl-C exit with code 0. The `ck-plan> ` prompt is
+  printed only on an interactive TTY, so piped scripts stay
+  byte-clean. The session calls the same `ContextKeeper` operations
+  as the individual commands, so the TUI cannot drift from the CLI,
+  and it refuses an unmigrated project with a `ck migrate` hint.
+- Help, shell completion (bash/zsh), README (EN+RU) and this changelog
+  document the new command. Covered by `tests/test_plan_session.py`
+  (14 tests).
+
 ## [0.15.0] - 2026-11-30
 
 ### Added
