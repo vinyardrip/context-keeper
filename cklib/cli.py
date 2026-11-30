@@ -475,6 +475,12 @@ def build_parser() -> "argparse.ArgumentParser":
     p_notify.add_argument(
         "--check", action="store_true",
         help="Print due/overdue tasks; exit 0 clean, 1 when due")
+    p_notify.add_argument(
+        "--spaces", action="store_true",
+        help="Check GLOBAL SPACES instead of the active project")
+    p_notify.add_argument(
+        "--all", action="store_true",
+        help="Check the project AND every global space")
 
     sub.add_parser(
         "save", help="Checkpoint to HISTORY.md + optional local commit "
@@ -715,7 +721,7 @@ _LEGACY_FLAGS: dict[str, frozenset] = {
     "note": frozenset({"--clear", "--list"}),
     "notes": frozenset(),
     "desc": frozenset({"--stdin", "--clear"}),
-    "notify": frozenset({"--check"}),
+    "notify": frozenset({"--check", "--spaces", "--all"}),
     "save": frozenset(),
     "edit": frozenset(),
     "log": frozenset({"--all"}),
@@ -1428,7 +1434,12 @@ def _dispatch(argv: Optional[List[str]] = None) -> int:
             rest.extend(args.text)
             return _run_desc(ck, rest)
         elif args.command == "notify":
-            return _run_notify(ck, ["--check"] if args.check else [])
+            flags = ["--check"]
+            if getattr(args, "spaces", False):
+                flags.append("--spaces")
+            if getattr(args, "all", False):
+                flags.append("--all")
+            return _run_notify(ck, flags)
         elif args.command == "save":
             ck.save()
             _maybe_notify(ck)
@@ -2681,6 +2692,28 @@ def _run_diff(ck: ContextKeeper, *, stat: bool = False) -> int:
     return 0
 
 
+def _notify_due_lines(rows: list, *, scope: str) -> tuple[int, list]:
+    """Render due/overdue rows; return (fired_count, lines).
+
+    Shared by all notify scopes so the line format can never drift:
+    ``[<status>] #<id> <title> (due <date>)[ [!] OVERDUE]``. Spaces
+    prefix the line with the space name — a cron digest must say
+    WHERE a deadline lives.
+    """
+    lines: list = []
+    fired = 0
+    for row in rows:
+        if not (row["overdue"] or row["due_today"]):
+            continue
+        fired += 1
+        overdue = " [!] OVERDUE" if row["overdue"] else ""
+        where = f"{scope} " if scope else ""
+        lines.append(
+            f"[{where}{row['status']}] #{row['id']} {row['title']} "
+            f"(due {row['due']}){overdue}")
+    return fired, lines
+
+
 def _run_notify(ck: ContextKeeper, rest: List[str]) -> int:
     """Run ``ck notify`` — deadline checks for cron (v0.13.5).
 
@@ -2689,29 +2722,69 @@ def _run_notify(ck: ContextKeeper, rest: List[str]) -> int:
     arrived (today or past), no banner, no colour — pipe the output
     straight into a cron notifier. Exit codes: 0 nothing due, 1 at
     least one task is due/overdue, 2 usage or unbound-project errors.
+
+    v0.14.7 scopes: ``--spaces`` checks every global space file (the
+    plan is skipped), ``--all`` checks the project AND the spaces in
+    one pass (one cron entry covers everything; project rows keep
+    their unprefixed format, space rows are prefixed with the space
+    name). The due-date logic is identical in every scope.
     """
     if "--check" not in rest:
-        print("Usage: ck notify --check")
+        print("Usage: ck notify --check [--spaces|--all]")
         return 2
-    unknown = [tok for tok in rest if tok != "--check"]
+    unknown = [tok for tok in rest if tok != "--check"
+               and tok not in ("--spaces", "--all")]
     if unknown:
         _print_error(
-            "ERROR: ck notify accepts only --check "
+            "ERROR: ck notify accepts only --check, --spaces and --all "
             f"(got: {' '.join(unknown)}).")
         return 2
-    try:
-        rows = ck.notify_check()
-    except ValueError as e:
-        _print_error(f"ERROR: {e}")
-        return 2
-    fired = False
-    for row in rows:
-        if not (row["overdue"] or row["due_today"]):
-            continue
-        fired = True
-        overdue = " [!] OVERDUE" if row["overdue"] else ""
-        print(f"[{row['status']}] #{row['id']} {row['title']} "
-              f"(due {row['due']}){overdue}")
+    check_spaces = "--spaces" in rest or "--all" in rest
+
+    fired = 0
+    out: list = []
+    if "--spaces" not in rest or "--all" in rest:
+        # Project scope (default, unchanged format).
+        try:
+            rows = ck.notify_check()
+        except ValueError as e:
+            _print_error(f"ERROR: {e}")
+            return 2
+        n, lines = _notify_due_lines(rows, scope="")
+        fired += n
+        out.extend(lines)
+    if check_spaces:
+        from . import spaces
+        from .parser import parse_due
+        from .core import _today
+        from .models import TaskStatus
+        today = _today()
+        for name in spaces.space_order():
+            if name == spaces.PROJECT_SPACE:
+                continue
+            try:
+                mgr = spaces.SpaceManager(name)
+            except ValueError:
+                continue  # missing space file: nothing to check
+            tl = mgr.load()
+            for t in tl.tasks:
+                if t.status == TaskStatus.DONE or not t.due:
+                    continue
+                parsed = parse_due(t.due)
+                if parsed is None:
+                    continue
+                rows = [{
+                    "id": t.id, "title": t.title,
+                    "status": t.status.canonical_marker,
+                    "due": t.due,
+                    "overdue": parsed < today,
+                    "due_today": parsed == today,
+                }]
+                n, lines = _notify_due_lines(rows, scope=name)
+                fired += n
+                out.extend(lines)
+    for line in out:
+        print(line)
     return 1 if fired else 0
 
 

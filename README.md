@@ -2,7 +2,7 @@
 Minimalist Unix-way "external memory" for developers
 Минималистичная «внешняя память» разработчика в стиле Unix
 
-[![version](https://img.shields.io/badge/version-0.14.6-blue)]()
+[![version](https://img.shields.io/badge/version-0.14.7-blue)]()
 [![python](https://img.shields.io/badge/python-3.8%2B-blue)]()
 [![platform](https://img.shields.io/badge/platform-linux%20%7C%20macOS-lightgrey)]()
 [![license](https://img.shields.io/badge/license-MIT-green)]()
@@ -52,7 +52,7 @@ Context Keeper (ck) acts as a bridge between your brain, AI agents, and Git, per
 - CLI Task Management: ck add <text>, ck start <ID>, ck done <ID|range|list>
 - Process Notes: `ck note <ID> <text>` appends a timestamped scratchpad entry to a task (never overwrites) — stored INLINE beneath its task, shown in `ck st`, graduated into HISTORY.md with the task on `ck done`, and preserved when a focus switch parks the task as `[~]`; `--list` shows one task's notes, `--clear` removes them
 - Task Descriptions: `ck desc <ID> [text]` attaches a multiline description to a task — stored INLINE beneath its task as indented `> text` lines, shown in `ck st` / `ck list` / `ck export --task`, replaced whole on every set (`--stdin` for multiline, `--clear` removes)
-- Deadlines & Notifications: `ck add <text> --due YYYY-MM-DD` stamps a deadline into the task line; `ck st` highlights overdue tasks (`[!] OVERDUE <date>`), and `ck notify --check` is a quiet cron check (one line per due task, exit 0 clean / 1 when due)
+- Deadlines & Notifications: `ck add <text> --due YYYY-MM-DD` stamps a deadline into the task line; `ck st` highlights overdue tasks (`[!] OVERDUE <date>`), and `ck notify --check` is a quiet cron check (one line per due task, exit 0 clean / 1 when due) with `--spaces` / `--all` scopes covering global spaces in the same run
 - Global Registry: Cross-project dashboard (ck dashboard) backed by `~/.config/ck/projects.json`; registration is explicit
 - Fail-Closed Locking: Cross-process file locking guards registry, PLAN.md, HISTORY.md, JOURNAL.md and global state.json writes
 - Full Plan View: ck st --all
@@ -110,7 +110,7 @@ ln -sf "$(pwd)/ROADMAP.md" "$(pwd)/.ck/PLAN.md"
 
 ### Verify
 ```bash
-ck -v    # → ck version 0.14.6
+ck -v    # → ck version 0.14.7
 ```
 
 ---
@@ -1206,6 +1206,10 @@ directory (as above), or loop over several projects in one entry:
     (cd "$p" && ck notify --check) | \
       xargs -r -I{} notify-send "ck deadline: $p" "{}"
   done
+
+# v0.14.7: one entry for the project AND every global space
+0 8 * * * (cd /path/to/project && ck notify --check --all) | \
+  xargs -r -I{} notify-send "ck deadline" "{}"
 ```
 
 ---
@@ -1608,6 +1612,7 @@ Logs go **exclusively** to `stderr` and `.sandbox/dev.log` — `stdout` stays co
 - [x] Daily view simplified: `ck today`, `ck today st`, and `ck today list` are byte-identical flat lists with the dated header, no progress / CURRENT FOCUS / WORK CONTEXT / Skipped / Backlog; non-daily spaces keep the full status view (`v0.12.1`)
 - [x] Multiline task descriptions: `ck desc <ID>` show / set (whole-value replace) / `--stdin` / `--clear`, stored INLINE in PLAN.md as indented `> text` lines with byte-exact round-trips (LF/CRLF, either note order), surfaced in `ck st` / `ck list` / `ck export --task`, spaces included (`v0.13.5`)
 - [x] Task due dates: `--due YYYY-MM-DD` stamps a validated `@due(...)` marker into the line (junk dates stay text), `ck st` highlights overdue tasks, `ck list` suffixes the marker, and `ck notify --check` is the quiet cron check with 0/1/2 exit codes (`v0.13.5`)
+- [x] Notify scopes: `ck notify --check --spaces` / `--all` extend the cron check to global spaces (space-prefixed rows, one pass, same 0/1/2 exit codes) (`v0.14.7`)
 - [x] Stable task UUIDs as first-class addresses: every task row in `ck list` / `ck st` / `ck notes` ends with `[#a1b2c3d4]`; `ck done` / `ck delete` / `ck start` / `ck focus` / `ck note` / `ck desc` (and space-routed variants) accept UUIDs, ranges, lists and mixed specs; legacy tasks without a UUID render without the suffix (`v0.14.0`)
 - [x] `ck delete` accepts full specs with ONE confirmation and deletes highest-ID-first, closing the sequential-shift bug class (`v0.14.0`)
 - [x] TTY-only context banner for `ck list`: `[i] project: <name> — <path> (<N> open)` on a terminal, byte-identical piped output, no banner in discovery/unknown-project branches (`v0.14.0`)
@@ -2694,6 +2699,7 @@ CK_DEBUG=1 ./ck-dev add "traced"    # или: ./ck-dev -v add "traced"
 - [x] Упрощённый ежедневный вид: `ck today`, `ck today st` и `ck today list` выводят байт-в-байт одинаковый плоский список с датированным заголовком, без progress / CURRENT FOCUS / WORK CONTEXT / Skipped / Backlog; остальные пространства сохраняют полный статус (`v0.12.1`)
 - [x] Многострочные описания задач: `ck desc <ID>` показ / установка (замена целиком) / `--stdin` / `--clear`, хранение ИНЛАЙНОВО в PLAN.md строками `> text` с побайт-точными round-trip (LF/CRLF, любой порядок заметок), отображение в `ck st` / `ck list` / `ck export --task`, включая пространства (`v0.13.5`)
 - [x] Дедлайны задач: `--due YYYY-MM-DD` записывает проверенный маркер `@due(...)` в строку (мусорные даты остаются текстом), `ck st` подсвечивает просроченные, `ck list` добавляет маркер, а `ck notify --check` — тихая cron-проверка с кодами выхода 0/1/2 (`v0.13.5`)
+- [x] Скоупы notify: `ck notify --check --spaces` / `--all` расширяют cron-проверку на глобальные пространства (строки с префиксом пространства, один проход, те же коды 0/1/2) (`v0.14.7`)
 - [x] Стабильные UUID задач как первоклассные адреса: каждая строка задачи в `ck list` / `ck st` / `ck notes` заканчивается `[#a1b2c3d4]`; `ck done` / `ck delete` / `ck start` / `ck focus` / `ck note` / `ck desc` (и space-routed варианты) принимают UUID, диапазоны, списки и смешанные спеки; legacy-задачи без UUID выводятся без суффикса (`v0.14.0`)
 - [x] `ck delete` принимает полные спеки с ОДНИМ подтверждением и удаляет с конца по ID, закрывая класс багов со сдвигом позиционных индексов (`v0.14.0`)
 - [x] TTY-баннер контекста в `ck list`: `[i] project: <name> — <path> (<N> open)` на терминале, байт-в-байт прежний вывод при пайпе, без баннера в ветках discovery/unknown-project (`v0.14.0`)

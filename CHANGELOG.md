@@ -4,6 +4,21 @@ All notable changes to Context Keeper are documented here. The format
 follows [Keep a Changelog](https://keepachangelog.com/) and the project
 uses [Semantic Versioning](https://semver.org/).
 
+## [0.14.7] - 2026-11-30
+
+### Added
+
+- `ck notify --check` scopes: `--spaces` scans every global space
+  file instead of the active project (due/overdue rows prefixed with
+  the space name — `[todo  ] #1 …` — so a cron digest says WHERE a
+  deadline lives), and `--all` covers the project AND all spaces in
+  one pass: a single cron entry, no per-project looping. Daily
+  journals are checked like any space; missing space files are
+  tolerated silently; completed tasks and future dates are excluded
+  in every scope. The default unprefixed project format and the
+  0/1/2 exit codes are unchanged. Covered by
+  `tests/test_notify_spaces.py` (9 tests).
+
 ## [0.14.6] - 2026-11-30
 
 ### Added
