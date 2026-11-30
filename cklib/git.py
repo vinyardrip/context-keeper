@@ -312,3 +312,40 @@ def _assert_safe_remote_write(remote: str, branch: str) -> None:
         raise ValueError(f"unsafe remote name: {remote!r}")
     if any(c in branch for c in (";", "&", "|", "`", "$", "\n", " ")):
         raise ValueError(f"unsafe branch name: {branch!r}")
+
+# ---------------------------------------------------------------------------
+# ck diff (v0.14.5): plan changes since the last save commit
+# ---------------------------------------------------------------------------
+
+CK_DIFF_PATHS = (
+    ".ck/PLAN.md",
+    ".ck/JOURNAL.md",
+    ".ck/HISTORY.md",
+    ".ck/prompt.md",
+    ".ck/README.md",
+    "PLAN.md",
+    "ROADMAP.md",
+)
+
+
+def diff_ck(path: Path | None = None,
+            paths: tuple[str, ...] = CK_DIFF_PATHS) -> "object":
+    """``git diff HEAD -- <ck artifacts>`` since the last save commit.
+
+    Read-only. Returns the subprocess result: ``stdout`` carries the
+    unified diff (empty when nothing changed since HEAD),
+    ``returncode`` 0/1 from Git. The pathspecs are repo-root-relative
+    and restricted to Context Keeper artifacts, so unrelated project
+    changes never leak into the output. A missing repo yields
+    returncode 128 with a diagnostic on stderr.
+    """
+    cwd = str(path) if path else None
+    return _run(["diff", "HEAD", "--", *paths], cwd=cwd, timeout=15.0)
+
+
+def diff_ck_stat(path: Path | None = None,
+                 paths: tuple[str, ...] = CK_DIFF_PATHS) -> "object":
+    """``git diff --stat HEAD`` over the ck artifacts (compact form)."""
+    cwd = str(path) if path else None
+    return _run(["diff", "--stat", "HEAD", "--", *paths],
+                cwd=cwd, timeout=15.0)

@@ -2,7 +2,7 @@
 Minimalist Unix-way "external memory" for developers
 Минималистичная «внешняя память» разработчика в стиле Unix
 
-[![version](https://img.shields.io/badge/version-0.14.4-blue)]()
+[![version](https://img.shields.io/badge/version-0.14.5-blue)]()
 [![python](https://img.shields.io/badge/python-3.8%2B-blue)]()
 [![platform](https://img.shields.io/badge/platform-linux%20%7C%20macOS-lightgrey)]()
 [![license](https://img.shields.io/badge/license-MIT-green)]()
@@ -110,7 +110,7 @@ ln -sf "$(pwd)/ROADMAP.md" "$(pwd)/.ck/PLAN.md"
 
 ### Verify
 ```bash
-ck -v    # → ck version 0.14.4
+ck -v    # → ck version 0.14.5
 ```
 
 ---
@@ -164,6 +164,7 @@ ck -v    # → ck version 0.14.4
 | ck log | Open HISTORY.md in your editor (see [Editor Resolution](#editor-resolution)) |
 | ck log --all | View the full history: every rotation archive (`.md.gz` decompressed / legacy `.md.bak`, oldest first) concatenated with the current HISTORY.md |
 | ck export | Assemble the AI context report on STDOUT: PLAN.md + HISTORY.md + `git log -n 5 --oneline` as ONE clean Markdown document (plain text, no ANSI) — copy-paste it straight into an AI chat. See [AI Workflow](#ai-workflow) |
+| ck diff [--stat] | Show Context Keeper artifact changes since the last save commit: `git diff HEAD` restricted to `.ck/PLAN.md`, `.ck/JOURNAL.md`, `.ck/HISTORY.md`, `.ck/prompt.md`, `.ck/README.md`, root `PLAN.md` and `ROADMAP.md` (v0.14.5). Unrelated project files never leak into the output; `--stat` prints the compact summary. Clean state prints `No changes since the last save commit`; outside a Git repository — exit 1 with a hint (initialize via `ck save` or `git init`). Read-only, both argparse and legacy dispatch share one path |
 | ck export --task \<ID\> | Export a single task: its line, status and process notes. The ID is looked up in PLAN.md first (the numbering `ck list` prints), then positionally in HISTORY.md (1 = the oldest completed entry). Unknown ID → exit 1 |
 | ck export --with-errors | Append a `## Recent Errors` section: tails of the most recently modified `*.log` / `*.err` files found in `airlock/` and `tests/` under the project root (up to 3 files, last 40 lines each); a muted note is printed when there is nothing to capture. Flags combine: `ck export --task 7 --with-errors` |
 | ck st | Status overview: a top focus line `-> CURRENT FOCUS: [#<id>] <title>` (with its description and note), then the WORK CONTEXT block — `[>] Focus`, `[~] Paused` (tasks parked by `ck focus`, notes attached), `[x] History (last 3)` (the latest HISTORY.md ledger entries; `ck st --history N` widens it), and a highlighted bottom banner `>> Backlog: N task(s) remaining`. Every active task row ends with its stable `[#a1b2c3d4]` address. Tasks with a deadline show a muted `(due <date>)`; overdue ones a bold `[!] OVERDUE <date>` |
@@ -1562,7 +1563,7 @@ Logs go **exclusively** to `stderr` and `.sandbox/dev.log` — `stdout` stays co
 - [ ] Context export/injection into external AI tools
 
 ### Ideas & Discussion (Backlog v0.5+)
-- [ ] `ck diff`: show context/plan changes since the last save
+- [x] `ck diff`: show context/plan changes since the last save → shipped in v0.14.5 (`ck diff [--stat]`)
 - [ ] `ck undo`: safely undo the last `ck save` and revert the commit
 - [ ] AI-summary (`ck suggest` / `ck summarize`): AI-generated commit messages / notes
 - [ ] Interactive Plan: manage PLAN.md tasks directly from the CLI / TUI
@@ -2648,7 +2649,7 @@ CK_DEBUG=1 ./ck-dev add "traced"    # или: ./ck-dev -v add "traced"
 - [ ] Настроить механизмы экспорта/инжекции контекста в сторонние ИИ-инструменты
 
 ### Идеи и обсуждения (бэклог v0.5+)
-- [ ] `ck diff`: вывод изменений в контексте/плане с момента последнего сохранения
+- [x] `ck diff`: вывод изменений в контексте/плане с момента последнего сохранения (`ck diff [--stat]`, v0.14.5)
 - [ ] `ck undo`: безопасная отмена последнего `ck save` и откат коммита
 - [ ] AI-summary (`ck suggest` / `ck summarize`): генерация commit message / заметки через ИИ
 - [ ] Interactive Plan: управление задачами в PLAN.md прямо из CLI / TUI

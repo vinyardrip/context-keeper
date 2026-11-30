@@ -4,6 +4,20 @@ All notable changes to Context Keeper are documented here. The format
 follows [Keep a Changelog](https://keepachangelog.com/) and the project
 uses [Semantic Versioning](https://semver.org/).
 
+## [0.14.5] - 2026-11-30
+
+### Added
+
+- `ck diff [--stat]`: show Context Keeper artifact changes since the
+  last save commit. Read-only `git diff HEAD` restricted to the ck
+  artifacts (`.ck/PLAN.md`, `.ck/JOURNAL.md`, `.ck/HISTORY.md`,
+  `.ck/prompt.md`, `.ck/README.md`, root `PLAN.md`, `ROADMAP.md`) —
+  unrelated project files never leak into the output. `--stat` prints
+  the compact summary; a clean tree prints `No changes since the last
+  save commit`; outside a Git repository the command exits 1 with an
+  actionable hint. One implementation path for both dispatch styles;
+  covered by `tests/test_diff.py` (10 tests).
+
 ## [0.14.4] - 2026-11-28
 
 ### Added

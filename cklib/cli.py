@@ -79,6 +79,7 @@ _HELP_GROUPS: List[tuple] = [
         ("notify --check", "Due-date check for cron (exit 1 when due)"),
         ("dashboard [-v]", "Cross-project dashboard"),
         ("export", "Assemble AI context (PLAN+HISTORY+git log) on STDOUT"),
+        ("diff [--stat]", "Plan changes since the last save commit"),
     ]),
     ("SAVE", [
         ("save", "Checkpoint to JOURNAL.md + optional local git commit"),
@@ -504,6 +505,12 @@ def build_parser() -> "argparse.ArgumentParser":
         help="Append the latest error logs (*.log / *.err) found in "
              "airlock/ and tests/ under the project root",
     )
+    p_diff = sub.add_parser(
+        "diff", help="Show .ck/PLAN.md (and ck artifact) changes since "
+        "the last save commit (--stat: compact)")
+    p_diff.add_argument(
+        "--stat", action="store_true",
+        help="Compact --stat summary instead of the full diff")
     sub.add_parser("info", help="Show installation diagnostics")
 
     p_completion = sub.add_parser(
@@ -625,7 +632,7 @@ _LEGACY_CHOICES = (
     "local", "remote", "today", "week", "month", "year", "space",
     "completion",
     "dev", "sandbox", "ck-clean",
-    "export",
+    "export", "diff",
 )
 
 # Space-routed actions: `ck <space> <action> [...]` dispatches to
@@ -709,6 +716,7 @@ _LEGACY_FLAGS: dict[str, frozenset] = {
     "edit": frozenset(),
     "log": frozenset({"--all"}),
     "export": frozenset({"--task", "--with-errors"}),
+    "diff": frozenset({"--stat"}),
     "info": frozenset(),
     "register": frozenset({"-n", "--name", "--path"}),
     "unregister": frozenset({"--path"}),
@@ -1419,6 +1427,8 @@ def _dispatch(argv: Optional[List[str]] = None) -> int:
         elif args.command == "save":
             ck.save()
             _maybe_notify(ck)
+        elif args.command == "diff":
+            return _run_diff(ck, stat=bool(getattr(args, "stat", False)))
         elif args.command == "edit":
             ck.edit_plan()
         elif args.command == "log":
@@ -2531,6 +2541,36 @@ def _run_desc(ck: ContextKeeper, rest: List[str]) -> int:
         return 1
 
 
+def _run_diff(ck: ContextKeeper, *, stat: bool = False) -> int:
+    """Run ``ck diff`` — plan changes since the last save commit.
+
+    One implementation path for BOTH dispatch styles (argparse and
+    legacy). Read-only: prints ``git diff HEAD`` restricted to the
+    Context Keeper artifacts (``--stat`` for the compact summary).
+    Exit codes: 0 clean or diff printed, 1 no Git repo / Git error.
+    """
+    from . import git as gith
+
+    if not gith.is_git_repo(ck.root):
+        _print_error(
+            "ERROR: `ck diff` needs a Git repository. Initialize one "
+            "with `ck save` (it offers to) or `git init`.")
+        return 1
+    result = (gith.diff_ck_stat(ck.root) if stat
+              else gith.diff_ck(ck.root))
+    if result.returncode not in (0, 1):
+        _print_error(
+            f"ERROR: git diff failed: {(result.stderr or '').strip()}")
+        return 1
+    out = (result.stdout or "").rstrip("\n")
+    if not out:
+        print("No changes since the last save commit "
+              "(ck artifacts match HEAD).")
+        return 0
+    print(out)
+    return 0
+
+
 def _run_notify(ck: ContextKeeper, rest: List[str]) -> int:
     """Run ``ck notify`` — deadline checks for cron (v0.13.5).
 
@@ -2837,6 +2877,8 @@ def _legacy_dispatch(raw: List[str]) -> int:
             ck.save()
             if notifiable:
                 _maybe_notify(ck)
+        elif cmd == "diff":
+            return _run_diff(ck, stat="--stat" in rest)
         elif cmd == "edit":
             ck.edit_plan()
         elif cmd == "log":
