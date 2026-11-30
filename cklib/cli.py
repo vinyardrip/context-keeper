@@ -80,6 +80,7 @@ _HELP_GROUPS: List[tuple] = [
         ("dashboard [-v]", "Cross-project dashboard"),
         ("export", "Assemble AI context (PLAN+HISTORY+git log) on STDOUT"),
         ("diff [--stat]", "Plan changes since the last save commit"),
+        ("undo", "Undo the last ck save (journal entry + commit)"),
     ]),
     ("SAVE", [
         ("save", "Checkpoint to JOURNAL.md + optional local git commit"),
@@ -511,6 +512,9 @@ def build_parser() -> "argparse.ArgumentParser":
     p_diff.add_argument(
         "--stat", action="store_true",
         help="Compact --stat summary instead of the full diff")
+    sub.add_parser(
+        "undo", help="Undo the last `ck save`: drop its journal entry "
+        "and revert its commit (ck artifacts only, never pushes)")
     sub.add_parser("info", help="Show installation diagnostics")
 
     p_completion = sub.add_parser(
@@ -632,7 +636,7 @@ _LEGACY_CHOICES = (
     "local", "remote", "today", "week", "month", "year", "space",
     "completion",
     "dev", "sandbox", "ck-clean",
-    "export", "diff",
+    "export", "diff", "undo",
 )
 
 # Space-routed actions: `ck <space> <action> [...]` dispatches to
@@ -717,6 +721,7 @@ _LEGACY_FLAGS: dict[str, frozenset] = {
     "log": frozenset({"--all"}),
     "export": frozenset({"--task", "--with-errors"}),
     "diff": frozenset({"--stat"}),
+    "undo": frozenset({"-y", "--yes"}),
     "info": frozenset(),
     "register": frozenset({"-n", "--name", "--path"}),
     "unregister": frozenset({"--path"}),
@@ -1429,6 +1434,8 @@ def _dispatch(argv: Optional[List[str]] = None) -> int:
             _maybe_notify(ck)
         elif args.command == "diff":
             return _run_diff(ck, stat=bool(getattr(args, "stat", False)))
+        elif args.command == "undo":
+            return _run_undo(ck)  # argparse path: interactive only
         elif args.command == "edit":
             ck.edit_plan()
         elif args.command == "log":
@@ -2541,6 +2548,109 @@ def _run_desc(ck: ContextKeeper, rest: List[str]) -> int:
         return 1
 
 
+def _run_undo(ck: ContextKeeper, *, assume_yes: bool = False) -> int:
+    """Run ``ck undo`` — revert the last ``ck save`` checkpoint.
+
+    Undoes BOTH halves of a save: the local Git commit (reset limited
+    to the ck artifact paths) and the JOURNAL.md entry it appended
+    (removed with a timestamped ``.bak`` sidecar). Fail-closed gates,
+    in order: Git repo required; HEAD must exist; HEAD must not be
+    pushed to any remote; the JOURNAL tail must match the commit
+    subject (so a manual commit is never mistaken for a save). An
+    interactive ``[y/N]`` confirmation names the exact target first;
+    ``-y`` is accepted through the legacy flag layer only.
+    Exit codes: 0 undone, 1 blocked (no repo / nothing to undo /
+    pushed / mismatch), 2 usage/aborted.
+    """
+    import sys as _sys
+    from . import git as gith
+    from .core import _last_history_entry as _journal_tail
+    from .parser import _atomic_write_text
+
+    if not gith.is_git_repo(ck.root):
+        _print_error(
+            "ERROR: `ck undo` needs a Git repository "
+            "(saves created one, or run `git init`).")
+        return 1
+    if gith.head_sha(ck.root) is None:
+        _print_error(
+            "ERROR: No commits yet — nothing to undo.")
+        return 1
+    subject = gith.last_commit_subject(ck.root)
+    if subject is None:
+        _print_error("ERROR: Could not read the last commit subject.")
+        return 1
+    pushed = gith.last_commit_pushed(ck.root)
+    if pushed is None:
+        _print_error(
+            "ERROR: Cannot verify whether HEAD was pushed — refusing "
+            "to undo (fail-closed).")
+        return 1
+    if pushed:
+        _print_error(
+            f'ERROR: The last commit "{subject}" is already pushed '
+            "to a remote — undoing it would rewrite published "
+            "history. Refusing.")
+        return 1
+
+    # JOURNAL pairing: the save appended an entry whose comment line
+    # is embedded in the commit subject ("<title>: <comment>").
+    journal_path = ck.journal_file
+    journal_text = ""
+    if journal_path is not None and journal_path.exists():
+        journal_text = journal_path.read_text(encoding="utf-8")
+    tail = _journal_tail(journal_text) if journal_text else ""
+    comment = subject.split(": ", 1)[1] if ": " in subject else subject
+    if not tail or comment not in tail:
+        _print_error(
+            "ERROR: The last commit does not match the journal tail — "
+            "it was not created by the last `ck save` (or the journal "
+            "has moved on). Refusing to undo a commit ck cannot pair "
+            "with its own journal entry.")
+        return 1
+
+    entry_count = len(tail.strip().splitlines())
+    if not assume_yes:
+        if not _sys.stdin.isatty() or not _sys.stdout.isatty():
+            _print_error(
+                "ERROR: Refusing to undo without confirmation "
+                "(non-interactive terminal). Re-run with -y.")
+            return 2
+        answer = input(
+            f'Undo the last save "{subject}"? '
+            f"This reverts the ck artifacts and drops the last "
+            f"journal entry ({entry_count} lines, a .bak is kept). "
+            "[y/N]: ")
+        if answer.strip().lower() not in ("y", "yes"):
+            print("Aborted — nothing changed.")
+            return 2
+
+    # 1) Journal: remove the last entry, keep a timestamped backup.
+    from datetime import datetime as _dt
+    stamp = _dt.now().strftime("%Y%m%d-%H%M%S")
+    backup = journal_path.with_suffix(f".{stamp}.bak")
+    backup.write_text(journal_text, encoding="utf-8")
+    idx = journal_text.rfind(tail)
+    trimmed = journal_text[:idx].rstrip("\n") + "\n"
+    _atomic_write_text(journal_path, trimmed)
+
+    # 2) Git: revert the save commit's effect on ck artifacts only.
+    if not gith.revert_save_commit(ck.root):
+        # Journal already trimmed; restore it so the two halves stay
+        # consistent (fail-closed, no half-undone state).
+        _atomic_write_text(journal_path, journal_text)
+        _print_error(
+            "ERROR: git reset failed — journal entry restored, "
+            "nothing undone.")
+        return 1
+    print(f'[ok] Undone: "{subject}"')
+    print(f"     Journal entry removed ({entry_count} lines; "
+          f"backup: {backup.name}).")
+    print("     ck artifacts reverted to the pre-save state "
+          "(local only, nothing pushed).")
+    return 0
+
+
 def _run_diff(ck: ContextKeeper, *, stat: bool = False) -> int:
     """Run ``ck diff`` — plan changes since the last save commit.
 
@@ -2879,6 +2989,9 @@ def _legacy_dispatch(raw: List[str]) -> int:
                 _maybe_notify(ck)
         elif cmd == "diff":
             return _run_diff(ck, stat="--stat" in rest)
+        elif cmd == "undo":
+            return _run_undo(
+                ck, assume_yes=("-y" in rest or "--yes" in rest))
         elif cmd == "edit":
             ck.edit_plan()
         elif cmd == "log":

@@ -79,6 +79,7 @@ COMPLETION_COMMANDS: Tuple[Tuple[str, str], ...] = (
     ("log", "open HISTORY.md in the editor"),
     ("export", "assemble AI context report on STDOUT"),
     ("diff", "show ck artifact changes since the last save commit"),
+    ("undo", "undo the last save checkpoint"),
     ("save", "save the current context"),
     ("space", "manage global spaces"),
     ("local", "workstation space"),

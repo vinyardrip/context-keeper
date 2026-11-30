@@ -327,6 +327,10 @@ CK_DIFF_PATHS = (
     "ROADMAP.md",
 )
 
+# The full stage set `ck save` commits (git.py local_commit receives
+# these from cklib.core.save); `ck undo` must undo every one of them.
+CK_SAVE_PATHS = CK_DIFF_PATHS + (".ck/.gitignore",)
+
 
 def diff_ck(path: Path | None = None,
             paths: tuple[str, ...] = CK_DIFF_PATHS) -> "object":
@@ -349,3 +353,113 @@ def diff_ck_stat(path: Path | None = None,
     cwd = str(path) if path else None
     return _run(["diff", "--stat", "HEAD", "--", *paths],
                 cwd=cwd, timeout=15.0)
+
+
+# ---------------------------------------------------------------------------
+# ck undo (v0.14.6): revert the last save commit (plan checkpoint)
+# ---------------------------------------------------------------------------
+
+def last_commit_subject(path: Path | None = None) -> Optional[str]:
+    """Subject line of the current HEAD commit, or None."""
+    cwd = str(path) if path else None
+    result = _run(["log", "-1", "--pretty=%s"], cwd=cwd, timeout=5.0)
+    if result.returncode != 0:
+        return None
+    return result.stdout.strip() or None
+
+
+def last_commit_pushed(path: Path | None = None) -> Optional[bool]:
+    """True/False: is HEAD contained in its upstream? None = unknown.
+
+    ``None`` is returned when there is no upstream, git is missing or
+    the comparison fails — callers treat unknown as "refuse to undo"
+    (fail-closed: an undo that silently rewrites published history is
+    worse than a blocked one).
+    """
+    cwd = str(path) if path else None
+    branch = current_branch(path)
+    if not branch:
+        return None
+    result = _run(
+        ["branch", "--remote", "--contains", "HEAD"], cwd=cwd, timeout=5.0)
+    if result.returncode != 0:
+        return None
+    # Any remote branch containing HEAD means the commit is published.
+    return bool(result.stdout.strip())
+
+
+def revert_save_commit(path: Path | None = None,
+                       paths: tuple[str, ...] = CK_SAVE_PATHS) -> bool:
+    """Undo the last commit's effect on the ck artifact paths ONLY.
+
+    Two strategies:
+
+    - NORMAL (HEAD~1 exists): ``git reset --soft HEAD~1`` moves the
+      branch pointer back with all save changes staged; ck-artifact
+      pathspecs known to the PARENT are then ``git checkout``-ed from
+      it (index + work tree), and ck-artifact paths NOT known to the
+      parent (new files the save introduced) are ``git rm -f``-ed.
+      Non-ck staged/committed changes survive untouched.
+    - ROOT (the save IS the first commit): ``git update-ref -d HEAD``
+      removes the commit reference (the branch goes back to
+      "no commits yet"), then every ck path known to the old HEAD is
+      unstaged with ``git rm --cached`` — files that still exist in
+      the work tree survive as untracked (their pre-save content is
+      whatever the work tree holds NOW, which is the honest pre-save
+      state for a plan edited after the save), while files already
+      deleted from the work tree simply leave the index.
+
+    Returns True on success. NEVER touches remotes. Untracked
+    non-ck files are never touched.
+    """
+    cwd = str(path) if path else None
+    parent = _run(["rev-parse", "HEAD~1"], cwd=cwd, timeout=5.0)
+    if parent.returncode == 0:
+        # --- NORMAL strategy ---
+        soft = _run(["reset", "--soft", "HEAD~1"], cwd=cwd, timeout=15.0)
+        if soft.returncode != 0:
+            return False
+        # After the soft reset HEAD IS the parent commit, so every
+        # reference below resolves against the pre-save tree.
+        ls = _run(["ls-tree", "-r", "--name-only", "HEAD", "--",
+                   *paths], cwd=cwd, timeout=10.0)
+        known = [line.strip() for line in ls.stdout.splitlines()
+                 if line.strip()]
+        # 1) Unstage every save-path artifact: the soft reset left
+        #    the save's changes staged; the index must reflect the
+        #    pre-save state instead.
+        _run(["reset", "--quiet", "--", *paths], cwd=cwd, timeout=15.0)
+        # 2) Artifacts the pre-save tree knows: restore index + work
+        #    tree to that content.
+        if known:
+            checkout = _run(
+                ["checkout", "HEAD", "--", *known],
+                cwd=cwd, timeout=15.0)
+            if checkout.returncode != 0:
+                return False
+        # 3) Artifacts the save INTRODUCED (absent from HEAD now):
+        #    untracked leftovers of the save — remove them from the
+        #    work tree since the pre-save state never had them.
+        unknown = [path for path in paths if path not in known]
+        for path in unknown:
+            if (Path(cwd) if cwd else Path.cwd()).joinpath(path).exists():
+                _run(["rm", "-f", "--quiet", "--", path],
+                     cwd=cwd, timeout=10.0)
+        return True
+    # --- ROOT strategy: the save commit has no parent ---
+    old_head = _run(["rev-parse", "HEAD"], cwd=cwd, timeout=5.0)
+    if old_head.returncode != 0:
+        return False
+    ls = _run(["ls-tree", "-r", "--name-only", "HEAD", "--", *paths],
+              cwd=cwd, timeout=10.0)
+    known = [line.strip() for line in ls.stdout.splitlines()
+             if line.strip()]
+    delete = _run(["update-ref", "-d", "HEAD"], cwd=cwd, timeout=10.0)
+    if delete.returncode != 0:
+        return False
+    for path in known:
+        # Unstage WITHOUT deleting the work-tree file: the pre-save
+        # state of a first-commit repo had these artifacts untracked.
+        _run(["rm", "--cached", "--quiet", "--", path],
+             cwd=cwd, timeout=10.0)
+    return True

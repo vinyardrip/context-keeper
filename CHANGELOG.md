@@ -4,6 +4,23 @@ All notable changes to Context Keeper are documented here. The format
 follows [Keep a Changelog](https://keepachangelog.com/) and the project
 uses [Semantic Versioning](https://semver.org/).
 
+## [0.14.6] - 2026-11-30
+
+### Added
+
+- `ck undo`: revert the LAST `ck save` checkpoint — both halves of a
+  save at once. The Git half moves the branch back (`reset --soft`)
+  and restores the ck artifact paths from the pre-save tree
+  (non-ck changes staged or committed alongside survive; a ROOT save
+  commit is undone by dropping the HEAD reference and unstaging);
+  the journal half removes the paired JOURNAL.md entry with a
+  timestamped `.bak` sidecar. Fail-closed gates: Git repo required;
+  HEAD must not be pushed to any remote (fail-closed when
+  unverifiable); the commit subject must match the journal tail, so
+  a manual commit is never mistaken for a save. Interactive
+  `[y/N]` confirmation (non-interactive runs need `-y`). Covered by
+  `tests/test_undo.py` (10 tests).
+
 ## [0.14.5] - 2026-11-30
 
 ### Added
