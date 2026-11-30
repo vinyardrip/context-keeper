@@ -2,7 +2,7 @@
 Minimalist Unix-way "external memory" for developers
 Минималистичная «внешняя память» разработчика в стиле Unix
 
-[![version](https://img.shields.io/badge/version-0.14.8-blue)]()
+[![version](https://img.shields.io/badge/version-0.15.0-blue)]()
 [![python](https://img.shields.io/badge/python-3.8%2B-blue)]()
 [![platform](https://img.shields.io/badge/platform-linux%20%7C%20macOS-lightgrey)]()
 [![license](https://img.shields.io/badge/license-MIT-green)]()
@@ -45,6 +45,7 @@ Context Keeper (ck) acts as a bridge between your brain, AI agents, and Git, per
 - Stable task addresses: `ck list` / `ck st` / `ck notes` suffix every task with its copy-paste-safe UUID (`[#a1b2c3d4]`); `ck done` / `ck delete` / `ck start` / `ck focus` / `ck note` / `ck desc` accept that UUID anywhere a positional ID works, including mixed specs (`a1b2c3d4,3-4`), ranges (`2-4`) and lists (`1,3,5`); legacy tasks without a UUID render without the suffix
 - Context-aware `ck list`: on a terminal it opens with `[i] project: <name> — <path> (<N> open)`, while piped/redirected output stays byte-identical; outside every project it lists up to 10 registered projects (then points at `ck dashboard`), each addressable as `ck list <project_name>` from any directory
 - ROADMAP mirroring: `ck done` flips a matching `- [ ]` / `- [>]` / `- [~]` line in the project `ROADMAP.md` to `- [x]` — exact title match only, best-effort (a missing file or an I/O error never breaks `done`)
+- Linked contexts: `ck link add <space|project>` stores targets in `.ck/links.json` (project links are bidirectional); `ck add --share` mirrors the new task into every linked target and `ck done --share` cascades exact-title completions — one fix written once reaches the linked hosting space / sibling project
 - AI-Ready: Optimized context preservation for AI workflows
 - AI Drafts: `ck summarize` asks an external AI command (`CK_AI_CMD`, prompt on STDIN / answer on STDOUT) for a short status digest; `ck suggest` drafts a Conventional Commits message and `ck suggest --note` a process note for the active task — `--print-prompt` prints the exact prompt without calling a model, and ck stores no credentials
 - Self-Contained: Templates embedded in the package
@@ -111,7 +112,7 @@ ln -sf "$(pwd)/ROADMAP.md" "$(pwd)/.ck/PLAN.md"
 
 ### Verify
 ```bash
-ck -v    # → ck version 0.14.8
+ck -v    # → ck version 0.15.0
 ```
 
 ---
@@ -121,7 +122,7 @@ ck -v    # → ck version 0.14.8
 .ck/
 ├── version                (schema marker — write commands refuse pre-0.13 projects)
 ├── meta.json              (project metadata)
-├── links.json             (related project links)
+├── links.json             (cross-project/space targets used by `ck link`)
 ├── AGENTS.md              (AI agent instructions)
 ├── PLAN.md                (active tasks only: [ ] / [>] / [~], inline * Note lines)
 ├── HISTORY.md             (completed tasks ledger: - [x] <ts>: <title> <!-- id: uuid -->)
@@ -148,14 +149,14 @@ ck -v    # → ck version 0.14.8
 | ck migrate [--apply] | One-time upgrade of a pre-0.13 project (the `.ck/state.json` monolith) to the split layout. Default is a DRY-RUN preview (`Dry run: nothing written. Re-run with --apply.`); `--apply` backs the whole `.ck/` up to `.ck_backup_<version>/`, moves completed `[x]` rows into HISTORY.md, stamps every task with a stable UUID, inlines the legacy `state.json` notes beneath their tasks, creates `JOURNAL.md` / `version` / `meta.json` / `links.json` / `AGENTS.md` and deletes `state.json`. Write commands on an unmigrated project refuse with `Run `ck migrate` to upgrade it, then retry.` |
 | ck migrate --spaces [--apply] | Batch-upgrade ALL global spaces in `~/.config/ck/spaces/` to the v0.13 inline-note format (same engine as the project migration). Default is a DRY-RUN plan (`Spaces migration plan for <dir> (schema -> v0.13):` with one `- <name>: …` line per space); `--apply` copies the spaces directory to `~/.config/ck/spaces_backup_0.13.3/` first, then per REGULAR space: completed `[x]` rows move into `<name>.HISTORY.md` as dated `<!-- id: uuid -->` ledger entries (sidecar notes travel beneath), every remaining task is stamped with a UUID, and the `<name>.json` note sidecar is inlined beneath its tasks and deleted. DAILY spaces (`today.md`) keep NO history: their completed rows are deleted permanently, exactly like the midnight rollover |
 | ck migrate --all [--apply] | The `--spaces` migration PLUS every project registered in `~/.config/ck/projects.json` (spaces first, then the projects in registry order). Prints a per-project summary — `[ok] Project <name>: migrated`, `[!] Project <name>: already at v0.13.0`, `[!] Project <name>: path missing, skipped (<path>)` — and one failing project never aborts the batch (the walk continues, exit 1 only when something failed). An empty registry answers `No registered projects; nothing to migrate.` |
-| ck add \<text\> | Add a new open task (inserted before `## Completed`). `--due YYYY-MM-DD` stamps a deadline into the line as a trailing `@due(YYYY-MM-DD)` marker (see [Deadlines](#deadlines--notifications-due-notify-check)); an invalid or impossible date is a clean usage error (exit 2). On a freshly initialized plan holding only the untouched `ck init` seed task (`Describe the first task` / `Описать первую задачу`), the seed is replaced in place instead of appending a second entry |
+| ck add \<text\> | Add a new open task (inserted before `## Completed`). `--due YYYY-MM-DD` stamps a deadline into the line as a trailing `@due(YYYY-MM-DD)` marker (see [Deadlines](#deadlines--notifications-due-notify-check)); an invalid or impossible date is a clean usage error (exit 2). On a freshly initialized plan holding only the untouched `ck init` seed task (`Describe the first task` / `Описать первую задачу`), the seed is replaced in place instead of appending a second entry. `--share` also mirrors the task into every target set by `ck link` |
 | ck move \<ID\> \<pos\|top\|bottom\> | Move a PENDING/ACTIVE task (`[ ]` / `[>]`) to a 1-based position among the active tasks, or to the first/last slot. The other active tasks shift to close the gap; titles, status markers and the focus are left untouched |
 | ck swap \<ID1\> \<ID2\> | Exchange the positions of two active tasks |
 | ck reorder \<ID1\> \<ID2\> ... | Set the relative order of the active tasks. Listed IDs move ahead of the unlisted ones, which keep their relative order — so `ck reorder 3 1` simply means "3 before 1". The confirmation is multi-line (applied IDs, then the resulting order with their post-reorder positions) and is followed by the auto-rendered sprint view — the exact `ck list` output for that project |
 | _(reordering a completed task)_ | **Refused.** A completed (`[x]`) task is history and is never reordered: the entire operation aborts with exit code 1 and `[err] Cannot move completed task #<id>. Only pending/active tasks can be reordered.` |
 | ck start \<ID\> | Focus a task (`- [>]`) when NO focus is held — this also RESUMES a paused (`[~]`) task; `ck start 0` resets focus to `[ ]` (never paused). `<ID>` is a positional number or a stable UUID. Refuses while another task holds focus (exit 1): `ERROR: Task #<old> is already focused. Use: ck focus <ID> to pause it and switch.` |
 | ck focus \<ID\> | Switch focus: the current `[>]` is parked as `[~]` (paused — its notes travel with it; a noteless switch prompts to capture context first, non-interactive runs get a soft hint) and the target becomes focused; `ck focus 0` resets focus to `[ ]`. Accepts a positional ID or a stable UUID |
-| ck done \<ID\|spec\> | Complete task(s) — the row is REMOVED from PLAN.md and graduates into `.ck/HISTORY.md` as a dated `- [x] <ts>: <title> <!-- id: uuid -->` ledger entry (its inline notes travel beneath it); the remaining IDs re-index. Accepts positional IDs, stable UUIDs, ranges and lists: `3`, `2-4`, `1,3,5`, `a1b2c3d4`, `a1b2c3d4,3-4`; bare `ck done` completes the CURRENT FOCUS (usage error without one). Matching `ROADMAP.md` checkboxes flip to `[x]` (see [ROADMAP mirroring](#roadmap-mirroring-ck-done)) |
+| ck done \<ID\|spec\> | Complete task(s) — the row is REMOVED from PLAN.md and graduates into `.ck/HISTORY.md` as a dated `- [x] <ts>: <title> <!-- id: uuid -->` ledger entry (its inline notes travel beneath it); the remaining IDs re-index. Accepts positional IDs, stable UUIDs, ranges and lists: `3`, `2-4`, `1,3,5`, `a1b2c3d4`, `a1b2c3d4,3-4`; bare `ck done` completes the CURRENT FOCUS (usage error without one). Matching `ROADMAP.md` checkboxes flip to `[x]` (see [ROADMAP mirroring](#roadmap-mirroring-ck-done)); `--share` also completes exact-title copies in every linked target |
 | ck delete \<ID\|spec\> [-s \<space\>] / ck rm \<ID\|spec\> | Permanently remove one or more tasks and re-index the remaining task IDs 1..N. Accepts the same specs as `ck done` (`2-4`, `1,3,5`, `a1b2c3d4`, mixed `a1b2c3d4,3-4`); multiple targets are listed first and confirmed ONCE, then deleted highest-ID-first so positional shifts cannot delete the wrong task. The default target is the active project (`project`); `-s` / `--space <name>` targets a global space instead, mutating only that space file and leaving the project's `PLAN.md` untouched. Prints `Task #<ID>: <title>` for every target and asks `Permanently delete task #<ID> from space '<space>'? [y/N]` (or `Permanently delete N task(s) …`); `-f` / `--force` skips the prompt — a non-interactive run without `-f` refuses (exit 2). After the confirmation the REFRESHED listing (post re-index) is printed, so the next `ck done N` always points at what you just saw. Notes are archived to the target's `HISTORY.md`; a targeted space archives to `~/.config/ck/spaces/<space>.HISTORY.md`. Whole spaces are removed with the separate `ck space delete <name>`; `-s` also accepts a space alias (see `ck space alias`) |
 | ck note \<ID\> \<text\> | **Append** a timestamped process note to the task (never overwrite). `ck note <text>` keeps the active-task shortcut. `<ID>` is a positional number or a stable UUID. `ck note <ID> --list` prints that task's notes with timestamps; `ck note <ID> --clear` removes all of them. Shown in `ck st`; every entry is archived to HISTORY.md by `ck done` |
 | ck desc \<ID\> [text] | Show or set the task's multiline **description** (stored INLINE beneath its task as indented `> text` lines; see [Task Descriptions](#task-descriptions-ck-desc)). `<ID>` is a positional number or a stable UUID. Omit the text to show it; `--stdin` reads a multiline value from STDIN (an empty value clears); `--clear` removes the block; `--clear` cannot be combined with a text value. `ck st`, `ck list` and `ck export --task` surface it when present — plans without descriptions keep byte-identical output |
@@ -183,6 +184,7 @@ ck -v    # → ck version 0.14.8
 | ck list | Print the task list to STDOUT (pipe-friendly). Every task row carries its stable `[#a1b2c3d4]` address; tasks carrying a deadline suffix the greppable `@due(YYYY-MM-DD)` marker. On a terminal the listing opens with `[i] project: <name> — <path> (<N> open)`; piped/redirected output is byte-identical to the pre-banner format. Accepts an optional project name: `ck list <project_name>` lists that REGISTERED project from any directory (an unknown name exits 1 with `ERROR: Project '<name>' not found.`). With no argument outside every project it never guesses — one nested project is listed with its name in the header (`## Current Sprint (alpha)`), several produce the list of available nested projects plus the `ck list <project_name>` hint, and with none it lists up to 10 registered projects (then points at `ck dashboard`) |
 | ck dashboard | Cross-project dashboard (compact table: Project \| Focus Task \| Progress \| Last Active) |
 | ck dashboard -v / --verbose | Detailed view: one card per project **and** per space, framed by thin `─` dividers (no side rails, so long titles never wrap), each carrying the progress line and the full `<< PREV` / `[>] FOCUS` / `>> NEXT` triad plus its process notes |
+| ck link [list] / add \<space\|project\> / rm \<space\|project\> | Cross-context links stored in the project's `.ck/links.json` (v0.15.0). `ck link` lists the targets and marks ones that no longer resolve as `(missing)`; `add` links a global space or a registered project (bare names resolve to a space first, `space:` / `project:` disambiguate; every operand is validated before any write, self-links and projects without `.ck/` are refused with exit 2) and links between projects are reciprocal; `rm` removes a link (idempotent). `ck add --share` mirrors a new task into every linked target and `ck done --share` cascades exact-title completions; both are per-target best-effort |
 | ck register [-n NAME] [--path PATH] | Add a project to the global registry |
 | ck unregister [--path PATH \| NAME] | Remove a project from the registry |
 | ck prune | Purge registry entries whose folders no longer exist; reports each purged path and a summary count |
@@ -1615,6 +1617,8 @@ Logs go **exclusively** to `stderr` and `.sandbox/dev.log` — `stdout` stays co
 - [x] `ck diff`: show context/plan changes since the last save → shipped in v0.14.5 (`ck diff [--stat]`)
 - [x] `ck undo`: safely undo the last `ck save` and revert the commit (v0.14.6: journal-aware, pushed-HEAD guard)
 - [x] AI-summary (`ck suggest` / `ck summarize`): AI-generated commit messages / notes → shipped in v0.14.8 (external `CK_AI_CMD`, `--print-prompt` offline mode)
+- [x] Cross-context links (`ck link`): `.ck/links.json` targets between projects and global spaces with reciprocal project links (`v0.15.0`)
+- [x] Linked tasks: `ck add --share` mirrors a task into linked targets, `ck done --share` cascades exact-title completions (`v0.15.0`)
 - [ ] Interactive Plan: manage PLAN.md tasks directly from the CLI / TUI
 
 ### Completed
@@ -1704,6 +1708,7 @@ Context Keeper (ck) служит мостом между вашим разумо
 - Стабильные адреса задач: `ck list` / `ck st` / `ck notes` добавляют к каждой задаче UUID-суффикс `[#a1b2c3d4]`; `ck done` / `ck delete` / `ck start` / `ck focus` / `ck note` / `ck desc` принимают этот UUID везде, где работает позиционный ID, включая смешанные спеки (`a1b2c3d4,3-4`), диапазоны (`2-4`) и списки (`1,3,5`); legacy-задачи без UUID выводятся без суффикса
 - Контекстный `ck list`: на терминале вывод начинается с `[i] project: <name> — <path> (<N> open)`, а при пайпе/редиректе остаётся байт-в-байт прежним; вне проекта команда показывает до 10 зарегистрированных проектов (дальше — указатель на `ck dashboard`), и каждый адресуется как `ck list <project_name>` из любого каталога
 - Зеркалирование в ROADMAP: `ck done` переключает совпадающую строку `- [ ]` / `- [>]` / `- [~]` в `ROADMAP.md` на `- [x]` — только при точном совпадении заголовка, best-effort (отсутствие файла или ошибка I/O не ломают `done`)
+- Связанные контексты: `ck link add <space|project>` хранит цели в `.ck/links.json` (связи проектов двусторонние); `ck add --share` дублирует новую задачу во все связанные цели, а `ck done --share` каскадно завершает копии с точным заголовком — одно действие доходит до связанного хостинг-пространства / соседнего проекта
 - Поддержка AI
 - AI-черновики: `ck summarize` передаёт контекст внешней AI-команде (`CK_AI_CMD`, промпт в STDIN / ответ в STDOUT) и просит короткий статус проекта; `ck suggest` готовит сообщение в стиле Conventional Commits, а `ck suggest --note` — процессную заметку для активной задачи; `--print-prompt` печатает точный промпт без вызова модели, а ck не хранит никаких ключей
 - Глобальный реестр проектов и панель мониторинга
@@ -1743,7 +1748,7 @@ chmod +x ck
 .ck/
 ├── version                # маркер схемы — запись отклоняется для проектов до 0.13
 ├── meta.json              # метаданные проекта
-├── links.json             # связанные ссылки
+├── links.json             # цели связей `ck link`
 ├── AGENTS.md              # инструкции для ИИ-агентов
 ├── PLAN.md                # только активные задачи ([ ] / [>] / [~], инлайновые * Note)
 ├── HISTORY.md             # реестр завершённых: - [x] <ts>: <title> <!-- id: uuid -->
@@ -2746,6 +2751,8 @@ CK_DEBUG=1 ./ck-dev add "traced"    # или: ./ck-dev -v add "traced"
 - [x] `ck diff`: вывод изменений в контексте/плане с момента последнего сохранения (`ck diff [--stat]`, v0.14.5)
 - [x] `ck undo`: безопасная отмена последнего `ck save` и откат коммита (v0.14.6: сверка с журналом, защита запушенного HEAD)
 - [x] AI-summary (`ck suggest` / `ck summarize`): генерация commit message / заметки через ИИ → выполнено в v0.14.8 (внешний `CK_AI_CMD`, офлайн-режим `--print-prompt`)
+- [x] Связи между контекстами (`ck link`): цели в `.ck/links.json` между проектами и глобальными пространствами, двусторонние связи проектов (`v0.15.0`)
+- [x] Линкованные задачи: `ck add --share` дублирует задачу в связанные цели, `ck done --share` каскадно завершает копии с точным заголовком (`v0.15.0`)
 - [ ] Interactive Plan: управление задачами в PLAN.md прямо из CLI / TUI
 
 ### Завершённые

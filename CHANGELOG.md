@@ -4,6 +4,44 @@ All notable changes to Context Keeper are documented here. The format
 follows [Keep a Changelog](https://keepachangelog.com/) and the project
 uses [Semantic Versioning](https://semver.org/).
 
+## [0.15.0] - 2026-11-30
+
+### Added
+
+- `ck link` (alias `ck link list`): show the project's linked contexts —
+  global spaces and registered projects — read from `.ck/links.json`,
+  the file scaffolded empty since v0.13.0 but never consumed. Targets
+  keep their stored order; ones that no longer resolve are marked
+  `(missing)` instead of being silently dropped.
+- `ck link add <space|project> [...]`: link the current project with
+  spaces and/or registered projects. Bare names resolve to a space
+  first, then to a registered project; `space:<name>` /
+  `project:<name>` disambiguate. Every operand is validated before any
+  write, self-links and uninitialized projects (`no .ck/`) are refused
+  with exit 2, and project links write the reciprocal entry on the
+  target project so both sides stay linked.
+- `ck link rm <space|project> [...]`: remove links (idempotent — a
+  missing link reports `Not linked`), dropping the reciprocal project
+  entry too.
+- `ck add <text> --share`: mirror the new task into every linked
+  target (spaces and projects, `--due` included). Exact-title
+  duplicates are skipped, and each target is best-effort: one broken
+  target reports a warning without rolling back the local add.
+- `ck done <spec> --share`: cascade exact-title completions into every
+  linked target — project copies graduate into their own HISTORY.md,
+  space copies keep the in-file `[x]` ledger, daily journals delete the
+  row as usual. Titles are captured before the local completion.
+- Help, shell completion (bash/zsh), README (EN+RU) and this changelog
+  document the new commands. Covered by `tests/test_links.py`
+  (14 tests).
+
+### Changed
+
+- Schema compatibility is now generation-based: a project stamped
+  `0.13.x` / `0.14.x` keeps working after the `0.15.0` upgrade (the
+  split layout is unchanged), while older or unparsable stamps still
+  require `ck migrate`.
+
 ## [0.14.8] - 2026-11-30
 
 ### Added

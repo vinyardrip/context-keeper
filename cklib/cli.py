@@ -118,6 +118,8 @@ _HELP_GROUPS: List[tuple] = [
          "Delete tasks from a space: ID, range (1-4), list (1 3 5)"),
     ]),
     ("PROJECTS", [
+        ("link [list|add|rm]",
+         "Link projects/spaces; --share mirrors add/done"),
         ("init [--register]", "Initialize a project locally"),
         ("migrate [--apply]", "Upgrade a legacy project to v0.13.0 "
                               "(dry-run by default)"),
@@ -230,7 +232,7 @@ _NOTIFIER_COMMANDS = frozenset({"done", "save"})
 # dangling (the keeper is rootless there, not broken).
 _LOCAL_ONLY_COMMANDS = frozenset({
     "init", "start", "done", "add", "note", "notes", "desc", "notify",
-    "save", "edit", "log", "export", "summarize", "suggest",
+    "save", "edit", "log", "export", "summarize", "suggest", "link",
 })
 # ``delete`` / ``rm`` are deliberately NOT local-only: with
 # ``-s <space>`` they mutate a GLOBAL space and must work even when
@@ -410,6 +412,9 @@ def build_parser() -> "argparse.ArgumentParser":
         "spec", nargs="?", default="",
         help="Task ID, range, or list (e.g. 3, 2-4); omitted = the "
              "currently focused task")
+    p_done.add_argument(
+        "--share", dest="share", action="store_true",
+        help="Also complete exact-title copies in every linked target")
 
     p_delete = sub.add_parser(
         "delete", aliases=["rm"],
@@ -433,7 +438,25 @@ def build_parser() -> "argparse.ArgumentParser":
         "--due", default=None, metavar="YYYY-MM-DD",
         help="Attach a deadline: stored as the trailing "
              "@due(YYYY-MM-DD) marker on the task line")
+    p_add.add_argument(
+        "--share", dest="share", action="store_true",
+        help="Mirror the task into every linked project/space")
 
+    p_link = sub.add_parser(
+        "link", help="Link the project with projects/spaces "
+                     "(shared tasks via `add`/`done --share`)")
+    link_sub = p_link.add_subparsers(dest="link_action")
+    link_sub.add_parser("list", help="List linked targets")
+    p_link_add = link_sub.add_parser(
+        "add", help="Link a space or registered project (bidirectional "
+                    "for projects)")
+    p_link_add.add_argument(
+        "targets", nargs="+", metavar="target",
+        help="space name, registered project, or space:<n> / project:<n>")
+    p_link_rm = link_sub.add_parser(
+        "rm", aliases=["remove"], help="Remove a link")
+    p_link_rm.add_argument(
+        "targets", nargs="+", metavar="target", help="Linked target")
     sub.add_parser(
         "move",
         help="Move a pending/active task to a position (or top/bottom)")
@@ -660,7 +683,7 @@ _LEGACY_CHOICES = (
     "uninstall", "update",
     "help", "list", "register", "unregister", "prune", "info",
     "move", "swap", "reorder", "migrate",
-    "delete", "rm",
+    "delete", "rm", "link",
     "local", "remote", "today", "week", "month", "year", "space",
     "completion",
     "dev", "sandbox", "ck-clean",
@@ -733,8 +756,8 @@ _LEGACY_FLAGS: dict[str, frozenset] = {
     "list": frozenset(),
     "start": frozenset({"--no-input", "-y", "--yes"}),
     "focus": frozenset({"--no-input", "-y", "--yes"}),
-    "done": frozenset(),
-    "add": frozenset({"--due"}),
+    "done": frozenset({"--share"}),
+    "add": frozenset({"--due", "--share"}),
     "move": frozenset(),
     "swap": frozenset(),
     "reorder": frozenset(),
@@ -765,6 +788,7 @@ _LEGACY_FLAGS: dict[str, frozenset] = {
     "month": frozenset(),
     "year": frozenset(),
     "completion": frozenset({"--list-projects", "--list-spaces"}),
+    "link": frozenset(),
     "install": frozenset({"--dev"}),
     "uninstall": frozenset(),
     "update": frozenset(),
@@ -1378,9 +1402,16 @@ def _dispatch(argv: Optional[List[str]] = None) -> int:
                     print("Usage: ck done <ID|spec>")
                     return 2
                 spec = str(focus_id)
+            titles = _titles_for_spec(ck, spec) if args.share else []
             ids = ck.done(spec)
             _notice(ui.OK, f"Marked done: {', '.join(map(str, ids))}")
+            if args.share:
+                _share_done(ck, titles)
             _maybe_notify(ck)
+        elif args.command == "link":
+            rest = [args.link_action] if args.link_action else []
+            rest.extend(getattr(args, "targets", []) or [])
+            return _run_link(rest)
         elif args.command in ("delete", "rm"):
             # argparse spelling of the same runner the legacy
             # dispatcher uses — one implementation path.
@@ -1403,6 +1434,8 @@ def _dispatch(argv: Optional[List[str]] = None) -> int:
             new_id = ck.add_task(text, due=due)
             echoed = text + (f" @due({due})" if due else "")
             _notice(ui.OK, f"Added task (id={new_id}): {echoed}")
+            if args.share:
+                _share_new_task(ck, text, due)
         elif args.command == "note":
             tokens = list(args.text)
             if args.clear and args.list_notes:
@@ -2428,6 +2461,159 @@ def _print_full_plan(ck: ContextKeeper) -> None:
         print(text)
 
 
+def _run_link(rest: List[str]) -> int:
+    """``ck link [list|add|rm]`` — manage cross-project/space links.
+
+    Links live in the CURRENT project's ``.ck/links.json``. Every
+    operand is resolved by :mod:`cklib.links` (spaces win over
+    projects; ``space:`` / ``project:`` prefixes disambiguate), and
+    ``add`` validates every operand before writing anything.
+    """
+    from . import links as link_store
+
+    ck = ContextKeeper()
+    if ck.root is None:
+        _print_error(_no_root_message())
+        return 1
+
+    action = rest[0] if rest else "list"
+    args = rest[1:] if rest else []
+
+    if action in ("list", "ls"):
+        if args:
+            _print_error("ERROR: `ck link list` takes no arguments.")
+            return 2
+        targets = link_store.load_links(ck.root)
+        if not targets:
+            _notice(
+                ui.INFO,
+                "No linked targets. Add one with "
+                "`ck link add <space|project>`.")
+            return 0
+        print("LINKED TARGETS")
+        for target in targets:
+            missing = "  (missing)" if not link_store.target_exists(
+                target) else ""
+            print(f"  {target.kind:7} {target.name}{missing}")
+        return 0
+
+    if action == "add":
+        if not args:
+            print("Usage: ck link add <space|project> [...]")
+            return 2
+        # Two passes: resolve and self-check EVERY operand first, so an
+        # invalid second target can never leave a half-written list.
+        resolved = []
+        for token in args:
+            try:
+                target = link_store.resolve_target(token)
+            except link_store.LinkError as e:
+                _print_error(f"ERROR: {e}")
+                return 2
+            if target.kind == "project":
+                target_root = link_store.project_root_for(target)
+                try:
+                    same = (target_root is not None
+                            and target_root.resolve() == ck.root.resolve())
+                except OSError:
+                    same = target_root == ck.root
+                if same:
+                    _print_error(
+                        "ERROR: Cannot link a project to itself.")
+                    return 2
+            resolved.append(target)
+        for target in resolved:
+            try:
+                target, added = link_store.add_link(ck.root, target.spec)
+            except link_store.LinkError as e:
+                _print_error(f"ERROR: {e}")
+                return 2
+            if added:
+                _notice(ui.OK, f"Linked: {target.spec}")
+            else:
+                _notice(ui.INFO, f"Already linked: {target.spec}")
+        return 0
+
+    if action in ("rm", "remove"):
+        if not args:
+            print("Usage: ck link rm <space|project> [...]")
+            return 2
+        for token in args:
+            target, removed = link_store.remove_link(ck.root, token)
+            if removed:
+                _notice(ui.OK, f"Unlinked: {target.spec}")
+            else:
+                _notice(ui.WARN, f"Not linked: {token}")
+        return 0
+
+    _print_error(
+        f"ERROR: Unknown `ck link` action: {action!r}\n"
+        "   Usage: ck link [list|add <target>|rm <target>]")
+    return 2
+
+
+def _print_share_rows(rows) -> None:
+    """Render the per-target result rows of a shared add/done."""
+    for row in rows:
+        target = row["target"]
+        status = row.get("status")
+        if status == "added":
+            _notice(ui.OK, f"Shared -> {target.spec} (id={row.get('id')})")
+        elif status == "done":
+            ids = row.get("ids") or []
+            _notice(
+                ui.OK,
+                f"Completed in {target.spec}: "
+                f"{', '.join(map(str, ids))}")
+        elif status == "skipped":
+            _notice(ui.INFO, f"Already in sync: {target.spec}")
+        else:
+            _notice(
+                ui.WARN,
+                f"Could not update {target.spec}: "
+                f"{row.get('detail', 'unknown error')}")
+
+
+def _share_new_task(ck: ContextKeeper, text: str, due: str = "") -> None:
+    """Mirror the just-added task into every linked target."""
+    from . import links as link_store
+
+    if ck.root is None:
+        return
+    _print_share_rows(link_store.share_add(ck.root, text, due=due))
+
+
+def _share_done(ck: ContextKeeper, titles) -> None:
+    """Cascade the just-completed titles into every linked target."""
+    from . import links as link_store
+
+    if ck.root is None or not titles:
+        return
+    _print_share_rows(link_store.share_done(ck.root, titles))
+
+
+def _titles_for_spec(ck: ContextKeeper, spec: str) -> List[str]:
+    """Titles addressed by ``spec`` — captured BEFORE ``ck done`` runs.
+
+    Completion removes the rows from PLAN.md, so the cascade needs the
+    titles while the plan still holds them. Unknown specs simply yield
+    an empty list; ``done`` itself reports the real error.
+    """
+    from .core import resolve_id_spec
+
+    try:
+        tl = ck._load_plan()
+        ids = resolve_id_spec(spec, tl)
+    except (KeyError, ValueError, OSError):
+        return []
+    titles = []
+    for tid in ids:
+        task = tl.by_id(tid)
+        if task is not None:
+            titles.append(task.title)
+    return titles
+
+
 def _run_status(ck: ContextKeeper, rest: List[str]) -> int:
     """Run ``ck st`` — view flags plus EXPLICIT project targeting.
 
@@ -3013,6 +3199,8 @@ def _legacy_dispatch(raw: List[str]) -> int:
                 return 1
             return 0
         elif cmd == "done":
+            share = "--share" in rest
+            rest = [tok for tok in rest if tok != "--share"]
             spec = rest[0] if rest else ""
             if not spec:
                 # IMPLICIT FOCUS TARGET: `ck done` without arguments
@@ -3023,10 +3211,15 @@ def _legacy_dispatch(raw: List[str]) -> int:
                     print("Usage: ck done <ID|spec>")
                     return 2
                 spec = str(focus_id)
+            titles = _titles_for_spec(ck, spec) if share else []
             ids = ck.done(spec)
             _notice(ui.OK, f"Marked done: {', '.join(map(str, ids))}")
+            if share:
+                _share_done(ck, titles)
             if notifiable:
                 _maybe_notify(ck)
+        elif cmd == "link":
+            return _run_link(rest)
         elif cmd in ("delete", "rm"):
             return _run_task_delete(cmd, rest)
         elif cmd == "add":
@@ -3036,10 +3229,15 @@ def _legacy_dispatch(raw: List[str]) -> int:
             # ``--due YYYY-MM-DD`` is the ONLY flag: it must never
             # leak into the task title as literal text.
             due = ""
+            share = False
             tokens: List[str] = []
             index = 0
             while index < len(rest):
                 tok = rest[index]
+                if tok == "--share":
+                    share = True
+                    index += 1
+                    continue
                 if tok == "--due":
                     if index + 1 >= len(rest):
                         print("Usage: ck add <text> --due YYYY-MM-DD")
@@ -3061,6 +3259,8 @@ def _legacy_dispatch(raw: List[str]) -> int:
             new_id = ck.add_task(text, due=due)
             echoed = text + (f" @due({due})" if due else "")
             _notice(ui.OK, f"Added task (id={new_id}): {echoed}")
+            if share:
+                _share_new_task(ck, text, due)
         elif cmd == "notify":
             return _run_notify(ck, rest)
         elif cmd == "move":

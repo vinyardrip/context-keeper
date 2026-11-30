@@ -10,7 +10,7 @@ import tempfile
 from pathlib import Path
 from typing import Optional
 
-VERSION = "0.14.8"
+VERSION = "0.15.0"
 #: Storage schema generation. Package minor releases that do not
 #: change the on-disk layout keep the SAME schema: 0.14.0 reads and
 #: writes the 0.13 split layout unchanged, so existing 0.13 projects
@@ -35,24 +35,27 @@ MAX_BAK_FILES = 100
 COMPRESS_ARCHIVES = True
 
 
-def _schema_minor(version: Optional[str]) -> str:
-    """The ``major.minor`` part of a schema/package version."""
-    return ".".join(str(version).split(".")[:2])
-
-
 def schema_compatible(version: Optional[str]) -> bool:
     """True when a stored schema version is compatible with this ck.
 
-    Patch releases always share a schema. A minor release that does
-    not reshape the files (0.14.0 only adds commands/views) keeps the
-    previous generation readable and writable too, so projects at
-    0.13.x need no migration. A missing marker or an older generation
-    is still a mismatch for write commands.
+    Patch releases always share a schema. Minor releases that do not
+    reshape the files (0.14.x added commands/views, 0.15.0 adds
+    links.json usage) keep every LATER storage generation readable and
+    writable, so projects stamped 0.13.x / 0.14.x need no migration
+    after an upgrade. A missing marker, an unparsable version or an
+    OLDER generation than :data:`SCHEMA_VERSION` is still a mismatch
+    for write commands.
     """
     if not version:
         return False
-    minor = _schema_minor(version)
-    return minor in {_schema_minor(SCHEMA_VERSION), _schema_minor(VERSION)}
+    parts = str(version).split(".")
+    base = SCHEMA_VERSION.split(".")
+    try:
+        major, minor = int(parts[0]), int(parts[1])
+        base_major, base_minor = int(base[0]), int(base[1])
+    except (IndexError, ValueError):
+        return False
+    return major == base_major and minor >= base_minor
 
 
 def history_limit() -> int:

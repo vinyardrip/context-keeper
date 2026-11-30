@@ -93,6 +93,7 @@ COMPLETION_COMMANDS: Tuple[Tuple[str, str], ...] = (
     ("register", "register a project"),
     ("unregister", "unregister a project"),
     ("prune", "drop registry entries whose folders are gone"),
+    ("link", "link projects/spaces for shared tasks"),
     ("completion", "print a shell completion script"),
 )
 
@@ -396,6 +397,23 @@ _ck_completion() {
                         "$cur"*) COMPREPLY+=("$__ck_line") ;;
                     esac
                 done < <("$(_ck_bin)" completion --list-spaces 2>/dev/null)
+            fi
+            ;;
+        link)
+            if [ "$COMP_CWORD" -eq 2 ]; then
+                COMPREPLY=( $(compgen -W "list add rm" -- "$cur") )
+            elif [ "$COMP_CWORD" -ge 3 ]; then
+                local __ck_targets=()
+                while IFS= read -r __ck_line; do
+                    if [ -n "$__ck_line" ]; then
+                        __ck_targets+=("$__ck_line")
+                    fi
+                done < <("$(_ck_bin)" completion --list-spaces 2>/dev/null)
+                for __ck_name in "${__ck_targets[@]}" "${__ck_projects[@]}"; do
+                    case "$__ck_name" in
+                        "$cur"*) COMPREPLY+=( "$__ck_name" ) ;;
+                    esac
+                done
             fi
             ;;
         local|remote)
@@ -763,6 +781,14 @@ _ck() {
         week|month|year)
             if (( CURRENT == 3 )); then
                 _ck_space_actions "$words[1]"
+            fi
+            ;;
+        link)
+            if (( CURRENT == 3 )); then
+                _ck_names actions 'link action' list add rm
+            elif (( CURRENT >= 4 )); then
+                _ck_spaces
+                _ck_projects
             fi
             ;;
         completion)

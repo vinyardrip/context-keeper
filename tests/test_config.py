@@ -407,5 +407,17 @@ class TestConfigDirOverride(unittest.TestCase):
         )
 
 
+class TestSchemaCompatibility(unittest.TestCase):
+    """Generation-based stamps: every 0.x >= the schema generation works."""
+
+    def test_projects_from_later_patch_and_minor_releases_are_writable(self):
+        for stamp in ("0.13.0", "0.13.5", "0.14.0", "0.14.8", "0.15.0"):
+            self.assertTrue(ckconfig.schema_compatible(stamp), stamp)
+
+    def test_older_or_malformed_stamps_are_refused(self):
+        for stamp in (None, "", "0.12.1", "1.0.0", "garbage", "0"):
+            self.assertFalse(ckconfig.schema_compatible(stamp), stamp)
+
+
 if __name__ == "__main__":
     unittest.main()
