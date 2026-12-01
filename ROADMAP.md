@@ -1,6 +1,6 @@
 # ROADMAP / PLAN
 
-Current version: v0.16.0
+Current version: v0.16.1
 
 ## Backlog
 - [x] Инициализировать базовую структуру проекта (.ck/)
@@ -15,7 +15,7 @@ Current version: v0.16.0
 - [x] Атомарная запись и fail-closed блокировка файлов (`*.lock`)
 - [x] Система ротации истории: порог `HISTORY_LIMIT`, сжатие архивов, FIFO-очистка
 - [x] Сквозной просмотр истории: `ck log --all` с декомпрессией
-- [ ] Изолированный dev-режим (`ck-dev`), песочница и фикстуры
+- [x] Изолированный dev-режим (`ck-dev`), песочница и фикстуры → есть с v0.3.0 (`cklib/sandbox.py`, `.sandbox/`, `ck dev setup|clean`)
 - [x] Интерактивный стресс-эмулятор ротации истории (`ck dev emulate`)
 - [x] Утилиты установки и обновления (`ck install`, `ck update`, `ck uninstall`)
 - [x] Доработать `install.sh` для установки одной командой через `curl | bash`
@@ -45,10 +45,10 @@ Current version: v0.16.0
 - [x] Seamless ck update mechanism: environment detection (symlink-resolved install path, `.git` vs standalone) — safe `git pull` for checkouts, in-place `install.sh` refresh preserving `.ck/` for standalone installs (`v0.8.11`)
 - [x] Startup version check для standalone-установок: GitHub releases API + non-intrusive `ck update` notice, throttle 24h (`v0.8.11`)
 - [x] Global default spaces (local/remote): Automatic initialization of default global task spaces regardless of the current working directory, with strict preservation of existing space files (`v0.8.12`)
-- [ ] Подготовка клиентского модуля синхронизации состояний (`.ck/state.json`)
-- [ ] Дополнительные шаблоны `prompt.md` для ролей ИИ → выполнено в v0.14.4 (`templates/prompts/`)
-- [ ] Экспорт и инжекция контекста в сторонние инструменты
-- [ ] `ck diff`: вывод изменений с момента последнего сохранения → выполнено в v0.14.5 (`ck diff [--stat]`)
+- [x] Подготовка клиентского модуля синхронизации состояний (`.ck/state.json`) → неактуально: `state.json` упразднён в v0.13.0 (разделение PLAN/HISTORY, заметки инлайновые)
+- [x] Дополнительные шаблоны `prompt.md` для ролей ИИ → выполнено в v0.14.4 (`templates/prompts/`)
+- [x] Экспорт и инжекция контекста в сторонние инструменты → выполнено в v0.13.3 (`ck export`, `--task`, `--with-errors`; инжекция через STDOUT-пайп)
+- [x] `ck diff`: вывод изменений с момента последнего сохранения → выполнено в v0.14.5 (`ck diff [--stat]`)
 - [x] `ck undo`: отмена последнего `ck save` и откат коммита → выполнено в v0.14.6 (сверка с журналом, защита запушенного HEAD)
 - [x] AI-summary (`ck suggest` / `ck summarize`) → выполнено в v0.14.8 (внешний `CK_AI_CMD`, `--print-prompt`, `CK_AI_TIMEOUT`)
 - [x] Interactive Plan: управление задачами прямо из TUI → выполнено в v0.16.0 (`ck plan`: add / start / focus / done / note в одном промпте)
@@ -62,10 +62,10 @@ Current version: v0.16.0
 - [x] добавить link между проектами(один хостинг - space remote), между пространством и проектами(space today задача общая, срочная починка уязвимости) может еще что → выполнено в v0.15.0 (`ck link add|list|rm`, `.ck/links.json`, двусторонние связи проектов)
 - [x] сделать линкованные задачи(одинаковые для link projects/spaces) при связи - пишем в одном проекте, дописываются в связанные(хостингом, пример закрыть уязвимость, действия одинаковые, задачи тоже) → выполнено в v0.15.0 (`ck add --share` / `ck done --share`, точное совпадение заголовка)
 
-- [ ] Разобраться с семантикой focus vs start и «пропущенными» задачами в ck
-- [ ] BUG: ck add выводит глобальный ID (например, 106), а ck list — позиционный (63). Из-за этого команды delete/done не работают с ID из вывода add. Синхронизировать вывод ck add с реальной позицией в PLAN.md.
-- [ ] Space aliases: короткие пользовательские имена пространств (`ck <alias> …` как `ck <space> …`, `-s <alias>` в delete)
-- [ ] Дополнить справку синтаксисом удаления задач из пространств (ID, диапазоны `1-4`, списки `1 3 5`)
+- [x] Разобраться с семантикой focus vs start и «пропущенными» задачами в ck → выполнено в v0.13.0 (`start` возобновляет, `focus` паркует в `[~]`, `start 0`/`focus 0` → `[ ]`); отдельного понятия «пропущенная задача» нет — его роль играет `[~]` после разделения PLAN/HISTORY
+- [x] BUG: ck add выводит глобальный ID (например, 106), а ck list — позиционный (63). Из-за этого команды delete/done не работают с ID из вывода add. Синхронизировать вывод ck add с реальной позицией в PLAN.md. → исправлено в v0.13.0: ID строго позиционные 1..N с реиндексацией после done/delete, глобального счётчика больше нет
+- [x] Space aliases: короткие пользовательские имена пространств (`ck <alias> …` как `ck <space> …`, `-s <alias>` в delete) → выполнено в v0.14.4 (`ck space alias|unalias|aliases`)
+- [x] Дополнить справку синтаксисом удаления задач из пространств (ID, диапазоны `1-4`, списки `1 3 5`) → выполнено в v0.14.4 (строки `ck -h`, argparse-help и README-таблица)
 ## Completed
 
 ### v0.14.4

@@ -4,6 +4,20 @@ All notable changes to Context Keeper are documented here. The format
 follows [Keep a Changelog](https://keepachangelog.com/) and the project
 uses [Semantic Versioning](https://semver.org/).
 
+## [0.16.1] - 2026-12-02
+
+### Changed
+
+- ROADMAP audit: eight stale open checkboxes are closed with the
+  version that shipped each item — isolated dev mode (`ck-dev`,
+  sandbox, fixtures since v0.3.0), AI-role prompt templates (v0.14.4),
+  context export (v0.13.3), `ck diff` (v0.14.5), space aliases and the
+  space-delete help syntax (v0.14.4), positional `ck add` IDs and the
+  `focus` vs `start` semantics (v0.13.0). The `.ck/state.json` sync
+  module is marked obsolete: `state.json` was removed by the v0.13.0
+  PLAN/HISTORY split, and "skipped" tasks no longer exist — `[~]`
+  paused covers them.
+
 ## [0.16.0] - 2026-11-30
 
 ### Added
