@@ -35,7 +35,9 @@ def _git(args: list[str], cwd: Path) -> None:
              "GIT_AUTHOR_NAME": "tester",
              "GIT_AUTHOR_EMAIL": "tester@example.com",
              "GIT_COMMITTER_NAME": "tester",
-             "GIT_COMMITTER_EMAIL": "tester@example.com"},
+             "GIT_COMMITTER_EMAIL": "tester@example.com",
+             "GIT_CONFIG_GLOBAL": os.devnull,
+             "GIT_CONFIG_SYSTEM": os.devnull},
     )
 
 
