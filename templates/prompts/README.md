@@ -13,7 +13,17 @@ formatting rules as the default `.ck/prompt.md` (see
 
 ## Usage
 
-Point your AI assistant at the role file as its system prompt (or paste it
-into the role's custom instructions), and keep `.ck/prompt.md` as the
+The same texts are embedded in the package, so the CLI can print or
+install them without this directory:
+
+```bash
+ck prompt --role reviewer            # print the role prompt on STDOUT
+ck prompt --role reviewer --install  # write it to .ck/prompt.md
+```
+
+Point your AI assistant at the role prompt as its system prompt (or paste
+it into the role's custom instructions), and keep `.ck/prompt.md` as the
 default engineer prompt. The templates only ADD role workflow rules —
 they never relax the formatting rules pinned in the default prompt.
+Editing a file here requires the matching edit in `cklib/prompts.py` —
+`tests/test_prompt_command.py` fails when the two copies drift.

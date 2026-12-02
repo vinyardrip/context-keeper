@@ -2,7 +2,7 @@
 Minimalist Unix-way "external memory" for developers
 Минималистичная «внешняя память» разработчика в стиле Unix
 
-[![version](https://img.shields.io/badge/version-0.16.1-blue)]()
+[![version](https://img.shields.io/badge/version-0.17.0-blue)]()
 [![python](https://img.shields.io/badge/python-3.8%2B-blue)]()
 [![platform](https://img.shields.io/badge/platform-linux%20%7C%20macOS-lightgrey)]()
 [![license](https://img.shields.io/badge/license-MIT-green)]()
@@ -49,6 +49,7 @@ Context Keeper (ck) acts as a bridge between your brain, AI agents, and Git, per
 - Interactive plan session: `ck plan` renders the active plan and runs add / start / focus / done / note from one prompt, re-rendering after every mutation; errors keep the session alive, EOF/Ctrl-C exit cleanly, and the prompt appears only on a TTY
 - AI-Ready: Optimized context preservation for AI workflows
 - AI Drafts: `ck summarize` asks an external AI command (`CK_AI_CMD`, prompt on STDIN / answer on STDOUT) for a short status digest; `ck suggest` drafts a Conventional Commits message and `ck suggest --note` a process note for the active task — `--print-prompt` prints the exact prompt without calling a model, and ck stores no credentials
+- AI Role Prompts: `ck prompt [--role architect|reviewer|maintainer]` prints the default engineer prompt or a role prompt to STDOUT; `--install` writes the selected text to `.ck/prompt.md` (idempotent, `--force` overwrites a customized file, printing needs no project) — the texts ship inside the package, so production installs carry them too
 - Self-Contained: Templates embedded in the package
 - Self-Installer: ck install / ck uninstall (user-level physical copy — a regular executable file, never a symlink; no sudo)
 - Self-Updater: ck update (git fetch + `pull --ff-only` for checkouts; in-place `install.sh` refresh for standalone installs, preserving `.ck/`; refuses on dirty work tree)
@@ -113,7 +114,7 @@ ln -sf "$(pwd)/ROADMAP.md" "$(pwd)/.ck/PLAN.md"
 
 ### Verify
 ```bash
-ck -v    # → ck version 0.16.1
+ck -v    # → ck version 0.17.0
 ```
 
 ---
@@ -170,6 +171,7 @@ ck -v    # → ck version 0.16.1
 | ck export | Assemble the AI context report on STDOUT: PLAN.md + HISTORY.md + `git log -n 5 --oneline` as ONE clean Markdown document (plain text, no ANSI) — copy-paste it straight into an AI chat. See [AI Workflow](#ai-workflow) |
 | ck summarize [--print-prompt] | Ask the external AI command (`CK_AI_CMD`) for a short project status digest (focus, progress, blockers, one suggested next step) built from the same context as `ck export` plus a bounded working-tree summary. `--print-prompt` prints the exact prompt and exits 0 without calling the command. Missing configuration exits 2; command failures exit 1. See [AI Drafts](#ai-drafts-ck-summarize--ck-suggest) |
 | ck suggest [--note] [--print-prompt] | Ask the external AI command for ONE draft: a Conventional Commits message by default, or a 1-3 sentence process note for the active task with `--note`. The answer goes to STDOUT only and is never applied automatically; one surrounding Markdown fence is unwrapped. `--print-prompt` is the offline escape hatch. See [AI Drafts](#ai-drafts-ck-summarize--ck-suggest) |
+| ck prompt [--role architect\|reviewer\|maintainer] [--install] [--force] | Print an AI system prompt on STDOUT: the default engineer prompt (the exact `.ck/prompt.md` payload) or a role prompt. `--install` writes the selected text to `.ck/prompt.md` — idempotent, and a differing (customized) file is left untouched unless `--force` is given. Printing needs no project; `--install` requires one. See [Role prompts](#role-prompts-ck-prompt) |
 | ck diff [--stat] | Show Context Keeper artifact changes since the last save commit: `git diff HEAD` restricted to `.ck/PLAN.md`, `.ck/JOURNAL.md`, `.ck/HISTORY.md`, `.ck/prompt.md`, `.ck/README.md`, root `PLAN.md` and `ROADMAP.md` (v0.14.5). Unrelated project files never leak into the output; `--stat` prints the compact summary. Clean state prints `No changes since the last save commit`; outside a Git repository — exit 1 with a hint (initialize via `ck save` or `git init`). Read-only, both argparse and legacy dispatch share one path |
 | ck undo | Undo the LAST `ck save` checkpoint (v0.14.6): reverts the save commit's effect on the ck artifacts only (non-ck changes survive) and drops its JOURNAL.md entry (a timestamped `.bak` keeps the old journal). Fail-closed gates: Git repo required, HEAD must not be pushed to any remote, and the commit subject must match the journal tail (a manual commit is never mistaken for a save); interactive `[y/N]` confirmation names the exact target, `-y` bypasses it for automation. Exit 1 on any blocked gate |
 | ck export --task \<ID\> | Export a single task: its line, status and process notes. The ID is looked up in PLAN.md first (the numbering `ck list` prints), then positionally in HISTORY.md (1 = the oldest completed entry). Unknown ID → exit 1 |
@@ -964,6 +966,26 @@ with shell-like quoting but executed **without a shell**, so pipes, redirects
 and `$VARIABLES` are not expanded — put those in a wrapper script. The prompt
 contains the full plan/history context (and a bounded working-tree diff), so
 only configure a command you trust with that data.
+
+### Role prompts (`ck prompt`)
+
+`ck prompt` prints the AI system prompt for the current project without
+touching the network. No `--role` prints the default engineer prompt — the
+exact text `ck init` writes to `.ck/prompt.md`; `--role architect|reviewer|\
+maintainer` prints one of the embedded role prompts (also readable under
+`templates/prompts/`):
+
+```bash
+ck prompt --role reviewer            # print it to STDOUT
+ck prompt --role reviewer --install  # write it to .ck/prompt.md
+```
+
+`--install` is idempotent and refuses to clobber a `.ck/prompt.md` that
+differs from the requested text — re-run with `--force` once you have seen
+the current file. Printing works outside a project, so the text pastes
+straight into any assistant's system prompt; `--install` needs a project
+(`ck init`). The role texts ship inside the package, so they exist in a
+production install where `templates/` does not.
 
 ---
 
@@ -2343,6 +2365,26 @@ ck summarize --print-prompt | your-ai-tool
 оформите их в wrapper-скрипт. Промпт содержит полный контекст плана/истории
 (и ограниченный diff рабочего дерева), поэтому настраивайте только команду,
 которой доверяете эти данные.
+
+### Промпты ролей (`ck prompt`)
+
+`ck prompt` печатает системный промпт ИИ для текущего проекта, не ходя в
+сеть. Без `--role` печатается дефолтный промпт инженера — ровно тот
+текст, который `ck init` записывает в `.ck/prompt.md`; с
+`--role architect|reviewer|maintainer` печатается один из встроенных
+промптов ролей (они же лежат в `templates/prompts/`):
+
+```bash
+ck prompt --role reviewer            # напечатать в STDOUT
+ck prompt --role reviewer --install  # записать в .ck/prompt.md
+```
+
+`--install` идемпотентен и не перезаписывает `.ck/prompt.md`, если тот
+отличается от запрошенного текста, — после просмотра текущего файла
+повторите с `--force`. Печать работает вне проекта, поэтому текст можно
+вставить в системный промпт любого ассистента; `--install` требует проект
+(`ck init`). Тексты ролей встроены в пакет и доступны в production-
+установке, где каталога `templates/` нет.
 
 ---
 

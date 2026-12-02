@@ -81,6 +81,7 @@ COMPLETION_COMMANDS: Tuple[Tuple[str, str], ...] = (
     ("export", "assemble AI context report on STDOUT"),
     ("summarize", "AI status digest via an external command"),
     ("suggest", "AI-drafted commit message or process note"),
+    ("prompt", "print the AI system prompt for an assistant"),
     ("diff", "show ck artifact changes since the last save commit"),
     ("undo", "undo the last save checkpoint"),
     ("save", "save the current context"),

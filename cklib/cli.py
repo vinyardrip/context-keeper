@@ -11,6 +11,7 @@ from typing import List, Optional
 from . import ui
 from .config import (
     LockTimeoutError,
+    DEFAULT_PROMPT,
     SNAPSHOT_INSTALL_DIR,
     USER_INSTALL_PATH,
     VERSION,
@@ -82,6 +83,8 @@ _HELP_GROUPS: List[tuple] = [
         ("export", "Assemble AI context (PLAN+HISTORY+git log) on STDOUT"),
         ("summarize", "AI status digest (external command via CK_AI_CMD)"),
         ("suggest", "AI-drafted commit message (--note: process note)"),
+        ("prompt [--role R]",
+         "Print the AI system prompt (--install: write .ck/prompt.md)"),
         ("diff [--stat]", "Plan changes since the last save commit"),
         ("undo", "Undo the last ck save (journal entry + commit)"),
     ]),
@@ -543,6 +546,24 @@ def build_parser() -> "argparse.ArgumentParser":
         help="Append the latest error logs (*.log / *.err) found in "
              "airlock/ and tests/ under the project root",
     )
+    p_prompt = sub.add_parser(
+        "prompt",
+        help="Print the AI system prompt for an assistant (--role "
+             "architect|reviewer|maintainer; --install writes "
+             ".ck/prompt.md)")
+    p_prompt.add_argument(
+        "--role", choices=["architect", "reviewer", "maintainer"],
+        default=None,
+        help="Role-specific prompt instead of the default engineer "
+             "prompt")
+    p_prompt.add_argument(
+        "--install", action="store_true",
+        help="Write the selected prompt to .ck/prompt.md instead of "
+             "printing it")
+    p_prompt.add_argument(
+        "--force", action="store_true",
+        help="With --install: overwrite a .ck/prompt.md that differs "
+             "from the requested prompt")
     p_summarize = sub.add_parser(
         "summarize",
         help="AI status digest of the project (external command via "
@@ -693,7 +714,7 @@ _LEGACY_CHOICES = (
     "local", "remote", "today", "week", "month", "year", "space",
     "completion",
     "dev", "sandbox", "ck-clean",
-    "export", "summarize", "suggest", "diff", "undo",
+    "export", "summarize", "suggest", "diff", "undo", "prompt",
 )
 
 # Space-routed actions: `ck <space> <action> [...]` dispatches to
@@ -777,6 +798,7 @@ _LEGACY_FLAGS: dict[str, frozenset] = {
     "edit": frozenset(),
     "log": frozenset({"--all"}),
     "export": frozenset({"--task", "--with-errors"}),
+    "prompt": frozenset({"--role", "--install", "--force"}),
     "summarize": frozenset({"--print-prompt"}),
     "suggest": frozenset({"--note", "--print-prompt"}),
     "diff": frozenset({"--stat"}),
@@ -1523,6 +1545,11 @@ def _dispatch(argv: Optional[List[str]] = None) -> int:
         elif args.command == "export":
             return _run_export(ck, task_id=args.task,
                                with_errors=args.with_errors)
+        elif args.command == "prompt":
+            return _run_prompt(
+                ck, role=getattr(args, "role", None),
+                install=getattr(args, "install", False),
+                force=getattr(args, "force", False))
         elif args.command == "summarize":
             return _run_summarize(
                 ck, print_prompt=getattr(args, "print_prompt", False))
@@ -3047,6 +3074,77 @@ def _run_export(ck: ContextKeeper, *, task_id: Optional[int] = None,
     return 0
 
 
+def _prompt_role_arg(rest: List[str]) -> Optional[str]:
+    """Extract ``--role VALUE`` / ``--role=VALUE`` from legacy arguments."""
+    for index, tok in enumerate(rest):
+        if tok == "--role":
+            return rest[index + 1] if index + 1 < len(rest) else ""
+        if tok.startswith("--role="):
+            return tok.split("=", 1)[1]
+    return None
+
+
+def _run_prompt(ck: ContextKeeper, *, role: Optional[str] = None,
+                install: bool = False, force: bool = False) -> int:
+    """Run ``ck prompt`` — print or install an AI system prompt.
+
+    The default text is the payload ``ck init`` writes to
+    ``.ck/prompt.md``; ``--role`` selects one of the embedded role
+    prompts (architect / reviewer / maintainer). Printing needs no
+    project root — the text is useful when pasting a system prompt into
+    any assistant. ``--install`` writes the selected text to
+    ``.ck/prompt.md`` and refuses to clobber a differing file unless
+    ``--force`` is given, so a customized prompt is never lost by
+    accident.
+    """
+    from . import prompts
+
+    if role is not None and not role.strip():
+        _print_error(
+            "ERROR: `--role` requires a value (architect|reviewer|"
+            "maintainer).")
+        return 2
+    try:
+        text = prompts.role_prompt(role) if role else DEFAULT_PROMPT
+    except ValueError as e:
+        _print_error(f"ERROR: {e}")
+        return 2
+    if not install:
+        sys.stdout.write(text if text.endswith("\n") else text + "\n")
+        return 0
+    target = ck.prompt_file
+    # ``find_project_root`` returns the plain cwd for an UNINITIALIZED
+    # directory, so ``prompt_file`` alone does not prove a project
+    # exists: require the ``.ck/`` directory ``ck init`` creates.
+    if target is None or ck.ck_path is None or not ck.ck_path.is_dir():
+        _print_error(
+            "ERROR: No active project found. Run 'ck init' in a "
+            "project directory first.")
+        return 1
+    label = f".ck/prompt.md (role: {role})" if role else ".ck/prompt.md"
+    try:
+        if target.is_file():
+            if target.read_text(encoding="utf-8") == text:
+                _notice(ui.INFO, f"Already installed: {label}")
+                return 0
+            if not force:
+                _print_error(
+                    "ERROR: .ck/prompt.md already exists and differs "
+                    "from the requested prompt.")
+                print("    Re-run with --force to overwrite it, or run "
+                      "`ck prompt --role <role>` to inspect the text "
+                      "first.")
+                return 2
+        target.parent.mkdir(parents=True, exist_ok=True)
+        from .core import _atomic_write_text
+        _atomic_write_text(target, text)
+    except OSError as e:
+        _print_error(f"ERROR: Cannot write {target}: {e}")
+        return 4
+    _notice(ui.OK, f"Installed: {label}")
+    return 0
+
+
 def _run_ai_prompt(prompt: str, *, print_prompt: bool) -> int:
     """Shared tail of ``ck summarize`` / ``ck suggest``.
 
@@ -3375,6 +3473,11 @@ def _legacy_dispatch(raw: List[str]) -> int:
                 print(ck.read_full_history())
             else:
                 ck.edit_log()
+        elif cmd == "prompt":
+            return _run_prompt(
+                ck, role=_prompt_role_arg(rest),
+                install=("--install" in rest),
+                force=("--force" in rest))
         elif cmd == "summarize":
             return _run_summarize(
                 ck, print_prompt=("--print-prompt" in rest))

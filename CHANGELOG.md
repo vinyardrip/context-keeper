@@ -4,6 +4,27 @@ All notable changes to Context Keeper are documented here. The format
 follows [Keep a Changelog](https://keepachangelog.com/) and the project
 uses [Semantic Versioning](https://semver.org/).
 
+## [0.17.0] - 2026-12-02
+
+### Added
+
+- `ck prompt`: print an AI system prompt on STDOUT — the default
+  engineer prompt (`ck init`'s `.ck/prompt.md` payload) or, with
+  `--role architect|reviewer|maintainer`, one of the role prompts
+  previously available only as Markdown files under
+  `templates/prompts/`. Printing needs no project root, so the text
+  can be pasted into any assistant's system prompt.
+- `ck prompt --install` writes the selected text to `.ck/prompt.md`
+  (atomic, idempotent). A file that differs from the requested prompt
+  is left untouched unless `--force` is given, so a customized
+  system prompt is never lost by accident.
+- The role texts are embedded in `cklib/prompts.py`, not read from
+  `templates/`: a production install snapshots only `cklib/`, so a
+  template that lived only in the checkout would be missing from the
+  installed binary. `tests/test_prompt_command.py` asserts both copies
+  stay identical (17 tests, parity included).
+- Help, shell completion and README (EN+RU) document the command.
+
 ## [0.16.1] - 2026-12-02
 
 ### Changed
