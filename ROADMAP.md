@@ -1,7 +1,5 @@
 # ROADMAP / PLAN
 
-Current version: v0.17.0
-
 ## Backlog
 - [x] Инициализировать базовую структуру проекта (.ck/)
 - [x] Реализовать объектную модель парсера задач (CommonMark + legacy `- []`)
