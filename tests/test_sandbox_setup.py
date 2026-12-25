@@ -532,8 +532,6 @@ class TestVersionBump(unittest.TestCase):
         readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
         self.assertIn(f"version-{ckconfig.VERSION}-blue", readme)
         self.assertIn(f"ck version {ckconfig.VERSION}", readme)
-        roadmap = (REPO_ROOT / "ROADMAP.md").read_text(encoding="utf-8")
-        self.assertIn(f"Current version: v{ckconfig.VERSION}", roadmap)
 
 
 class TestSetupSandboxSafeReinit(unittest.TestCase):

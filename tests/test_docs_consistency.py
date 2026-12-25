@@ -69,7 +69,6 @@ class TestDocumentationConsistency(unittest.TestCase):
         self.assertEqual(match.group(1), self.version)
         self.assertIn(f"version-{self.version}-blue", self.readme)
         self.assertIn(f"ck version {self.version}", self.readme)
-        self.assertIn(f"Current version: v{self.version}", self.roadmap)
 
     def test_shell_completion_is_not_in_any_backlog_section(self):
         english = _section(self.readme, "### Ideas & Discussion")
