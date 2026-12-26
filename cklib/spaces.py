@@ -898,6 +898,32 @@ def _remap_today_notes(mgr: "SpaceManager", kept_ids: list[int],
     mgr._write_state(state)
 
 
+def _clear_done_notes(mgr: "SpaceManager", done_ids: list[int]) -> None:
+    """Remove notes for completed tasks in non-daily spaces.
+
+    Unlike daily spaces (which delete tasks entirely), non-daily spaces
+    keep completed tasks as [x] rows for the progress record. However,
+    notes are only useful while tasks are open (why paused, where stopped).
+    Once a task is done, its notes become noise — this helper clears them.
+    """
+    if not done_ids:
+        return
+    state = mgr._read_state()
+    notes = state.get("notes")
+    if not isinstance(notes, dict):
+        return
+    done_set = {str(tid) for tid in done_ids}
+    updated = {k: v for k, v in notes.items() if k not in done_set}
+    if len(updated) == len(notes):
+        return  # nothing removed
+    if updated:
+        state["notes"] = updated
+    else:
+        state.pop("notes", None)
+    state["updated_at"] = datetime.now().isoformat(timespec="seconds")
+    mgr._write_state(state)
+
+
 def available_space_names() -> list[str]:
     """Every real space right now: built-ins first, then discoveries."""
     return list(config.SPACE_NAMES) + [
@@ -1824,6 +1850,7 @@ class SpaceManager:
             transitioned = tl.toggle_done(ids)
             if transitioned:
                 self._commit(tl)
+                _clear_done_notes(self, transitioned)
             return transitioned
 
         # DAILY: permanent delete (the journal has no history).

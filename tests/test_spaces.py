@@ -1334,10 +1334,14 @@ class TestSpaceListViewAlignment(_IsolatedHome):
         self.assertEqual(lines[1], "## Current Sprint")
         self.assertEqual(_without_uuid_suffix(lines[2]), "[ ] 1. custom task")
 
-    def test_done_tasks_keep_note_display(self):
-        """A completed task's note still renders beneath it."""
+    def test_done_tasks_clear_notes(self):
+        """Notes are cleared when a task is marked done in non-daily spaces.
+
+        Notes are useful while tasks are open (why paused, where stopped).
+        Once done, they become noise — the task itself in history is enough.
+        """
         self._seed("local", "first task")
-        self._run(["local", "note", "1", "done note"])
+        self._run(["local", "note", "1", "work note"])
         self._run(["local", "done", "1"])
 
         _, out = self._run(["local", "list"])
@@ -1347,9 +1351,10 @@ class TestSpaceListViewAlignment(_IsolatedHome):
         self.assertTrue(
             any(_without_uuid_suffix(l) == "[x] 1. first task"
                 for l in lines))
-        idx = next(i for i, l in enumerate(lines)
-                   if _without_uuid_suffix(l) == "[x] 1. first task")
-        self.assertEqual(lines[idx + 1], "    * Note: done note")
+        # Note should NOT appear after done
+        self.assertFalse(
+            any("Note:" in l for l in lines),
+            "Note should be cleared when task is done")
 
 
 # --------------------------------------------------------------------------- #
